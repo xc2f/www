@@ -94,10 +94,27 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-kerning: normal;
   }
 
   body {
     @apply bg-background text-foreground min-h-[100vh] flex flex-col;
+    font-family:
+      var(--font-geist-sans),
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Noto Sans CJK SC",
+      "Microsoft YaHei",
+      "Source Han Sans SC",
+      system-ui,
+      sans-serif;
+    line-height: 1.65;
+    font-weight: 400;
+  }
+
+  :lang(zh) {
+    line-break: strict;
+    overflow-wrap: anywhere;
   }
 }
 
