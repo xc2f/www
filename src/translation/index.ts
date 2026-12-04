@@ -8,7 +8,7 @@
  *
  * Each new collection needs a migration for the checkbox column in its locales table.
  */
-export { requestTranslation } from './client'
+export { isTranslationConfigured, requestTranslation } from './client'
 export type { TranslationRequest } from './client'
 export {
   aiTranslatedField,

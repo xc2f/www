@@ -95,16 +95,30 @@ describe('translation text helpers', () => {
   })
 })
 
+const restoreEnvVar = (name: string, value: string | undefined) => {
+  if (value === undefined) {
+    delete process.env[name]
+  } else {
+    process.env[name] = value
+  }
+}
+
 describe('requestTranslation', () => {
-  const originalKey = process.env.DEEPSEEK_API_KEY
+  const originalKey = process.env.TRANSLATION_API_KEY
+  const originalBaseUrl = process.env.TRANSLATION_BASE_URL
+  const originalModel = process.env.TRANSLATION_MODEL
 
   afterEach(() => {
     vi.unstubAllGlobals()
-    process.env.DEEPSEEK_API_KEY = originalKey
+    restoreEnvVar('TRANSLATION_API_KEY', originalKey)
+    restoreEnvVar('TRANSLATION_BASE_URL', originalBaseUrl)
+    restoreEnvVar('TRANSLATION_MODEL', originalModel)
   })
 
-  it('translates texts through the DeepSeek chat API', async () => {
-    process.env.DEEPSEEK_API_KEY = 'test-key'
+  it('translates texts through an OpenAI-compatible chat API', async () => {
+    process.env.TRANSLATION_API_KEY = 'test-key'
+    delete process.env.TRANSLATION_BASE_URL
+    delete process.env.TRANSLATION_MODEL
     const fetchMock = mockTranslation()
 
     const result = await requestTranslation({ texts: ['一段话'], targetLocale: 'en' })
@@ -112,12 +126,28 @@ describe('requestTranslation', () => {
     expect(result).toEqual(['EN 一段话'])
 
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://api.deepseek.com/chat/completions')
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions')
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer test-key')
+    const body = JSON.parse(String(init?.body)) as { model: string }
+    expect(body.model).toBe('gemini-2.5-flash')
+  })
+
+  it('uses configured base URL and model', async () => {
+    process.env.TRANSLATION_API_KEY = 'test-key'
+    process.env.TRANSLATION_BASE_URL = 'https://example.com/v1/'
+    process.env.TRANSLATION_MODEL = 'custom-model'
+    const fetchMock = mockTranslation()
+
+    await requestTranslation({ texts: ['一段话'], targetLocale: 'en' })
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://example.com/v1/chat/completions')
+    const body = JSON.parse(String(init?.body)) as { model: string }
+    expect(body.model).toBe('custom-model')
   })
 
   it('translates into Simplified Chinese when the target is Chinese', async () => {
-    process.env.DEEPSEEK_API_KEY = 'test-key'
+    process.env.TRANSLATION_API_KEY = 'test-key'
     const fetchMock = mockTranslation()
 
     const result = await requestTranslation({ texts: ['Hello'], targetLocale: 'zh' })
@@ -130,7 +160,7 @@ describe('requestTranslation', () => {
   })
 
   it('throws when the translation response does not keep the text count', async () => {
-    process.env.DEEPSEEK_API_KEY = 'test-key'
+    process.env.TRANSLATION_API_KEY = 'test-key'
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -149,17 +179,17 @@ describe('requestTranslation', () => {
   })
 
   it('throws without an API key', async () => {
-    delete process.env.DEEPSEEK_API_KEY
+    delete process.env.TRANSLATION_API_KEY
 
     await expect(requestTranslation({ texts: [], targetLocale: 'en' })).rejects.toThrow(
-      'DEEPSEEK_API_KEY',
+      'TRANSLATION_API_KEY',
     )
   })
 })
 
 describe('moment English translation job', () => {
   let payload: Payload
-  const originalKey = process.env.DEEPSEEK_API_KEY
+  const originalKey = process.env.TRANSLATION_API_KEY
   const createdIds: number[] = []
 
   const pendingTranslationJobs = async (momentId: number) => {
@@ -193,7 +223,7 @@ describe('moment English translation job', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
-    process.env.DEEPSEEK_API_KEY = originalKey
+    restoreEnvVar('TRANSLATION_API_KEY', originalKey)
   })
 
   afterAll(async () => {
@@ -206,7 +236,7 @@ describe('moment English translation job', () => {
   })
 
   it('generates the English version when the Chinese source changes', async () => {
-    process.env.DEEPSEEK_API_KEY = 'test-key'
+    process.env.TRANSLATION_API_KEY = 'test-key'
     mockTranslation()
 
     const moment = await payload.create({
@@ -319,7 +349,7 @@ describe('moment English translation job', () => {
   })
 
   it('translates English back to Chinese when the English switch is enabled', async () => {
-    process.env.DEEPSEEK_API_KEY = 'test-key'
+    process.env.TRANSLATION_API_KEY = 'test-key'
     mockTranslation()
 
     const moment = await payload.create({
@@ -363,7 +393,7 @@ describe('moment English translation job', () => {
   })
 
   it('clears the AI marker only when the translated content is edited by hand', async () => {
-    process.env.DEEPSEEK_API_KEY = 'test-key'
+    process.env.TRANSLATION_API_KEY = 'test-key'
     mockTranslation()
 
     const moment = await payload.create({

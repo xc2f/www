@@ -1,6 +1,6 @@
 import type { CollectionSlug, TaskConfig, TypedLocale } from 'payload'
 
-import { requestTranslation } from './client'
+import { isTranslationConfigured, requestTranslation } from './client'
 import { applyTranslatedTexts, collectTranslatableTexts } from './text'
 import type { TranslatableField, TranslationTaskInput } from './types'
 
@@ -55,8 +55,8 @@ export const createTranslateTask = ({
       return { output: { translated: false } }
     }
 
-    if (!process.env.DEEPSEEK_API_KEY) {
-      payload.logger.warn('Skipping translation: DEEPSEEK_API_KEY is not configured')
+    if (!isTranslationConfigured()) {
+      payload.logger.warn('Skipping translation: TRANSLATION_API_KEY is not configured')
       return { output: { translated: false } }
     }
 

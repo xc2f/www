@@ -63,26 +63,34 @@ const stripJsonFence = (value: string) => {
   return match ? match[1].trim() : trimmed
 }
 
+const DEFAULT_TRANSLATION_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
+const DEFAULT_TRANSLATION_MODEL = 'gemini-2.5-flash'
+
 export type TranslationRequest = {
   texts: string[]
   targetLocale: string
 }
 
+export const isTranslationConfigured = (): boolean => Boolean(process.env.TRANSLATION_API_KEY)
+
 /**
- * Translates a list of text segments through the DeepSeek chat API.
+ * Translates a list of text segments through an OpenAI-compatible chat completions API.
  * The returned array keeps the input order and length.
  */
 export const requestTranslation = async ({
   texts,
   targetLocale,
 }: TranslationRequest): Promise<string[]> => {
-  const apiKey = process.env.DEEPSEEK_API_KEY
+  const apiKey = process.env.TRANSLATION_API_KEY
   if (!apiKey) {
-    throw new Error('DEEPSEEK_API_KEY is not configured')
+    throw new Error('TRANSLATION_API_KEY is not configured')
   }
 
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '')
-  const model = process.env.DEEPSEEK_MODEL || 'deepseek-chat'
+  const baseUrl = (process.env.TRANSLATION_BASE_URL || DEFAULT_TRANSLATION_BASE_URL).replace(
+    /\/+$/,
+    '',
+  )
+  const model = process.env.TRANSLATION_MODEL || DEFAULT_TRANSLATION_MODEL
   const languageName = languageNames[targetLocale] ?? targetLocale
 
   const response = await fetch(`${baseUrl}/chat/completions`, {
