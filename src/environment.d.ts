@@ -12,7 +12,7 @@ declare global {
       LIB_AI_API_KEY?: string
       LIB_AI_BASE_URL?: string
       LIB_AI_MODEL?: string
-      GITHUB_TOKEN?: string
+      LIB_GITHUB_TOKEN?: string
     }
   }
 }

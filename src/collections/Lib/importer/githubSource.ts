@@ -37,8 +37,9 @@ const buildGitHubHeaders = (): Record<string, string> => {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'xc2f-lib-importer',
   }
-  if (process.env.GITHUB_TOKEN) {
-    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+  const token = process.env.LIB_GITHUB_TOKEN || process.env.GITHUB_TOKEN
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
   return headers
 }
