@@ -77,6 +77,9 @@ export interface Config {
     feeds: Feed;
     mails: Mail;
     users: User;
+    'lib-series': LibSery;
+    'lib-entries': LibEntry;
+    'lib-glossary': LibGlossary;
     redirects: Redirect;
     forms: Form;
     'form-submissions': FormSubmission;
@@ -104,6 +107,9 @@ export interface Config {
     feeds: FeedsSelect<false> | FeedsSelect<true>;
     mails: MailsSelect<false> | MailsSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
+    'lib-series': LibSeriesSelect<false> | LibSeriesSelect<true>;
+    'lib-entries': LibEntriesSelect<false> | LibEntriesSelect<true>;
+    'lib-glossary': LibGlossarySelect<false> | LibGlossarySelect<true>;
     redirects: RedirectsSelect<false> | RedirectsSelect<true>;
     forms: FormsSelect<false> | FormsSelect<true>;
     'form-submissions': FormSubmissionsSelect<false> | FormSubmissionsSelect<true>;
@@ -138,6 +144,8 @@ export interface Config {
     tasks: {
       'send-email': TaskSendEmail;
       'translate-moment': TaskTranslateMoment;
+      'import-lib-source': TaskImportLibSource;
+      'translate-lib-entry': TaskTranslateLibEntry;
       backupDatabase: TaskBackupDatabase;
       schedulePublish: TaskSchedulePublish;
       inline: {
@@ -994,6 +1002,191 @@ export interface Mail {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lib-series".
+ */
+export interface LibSery {
+  id: number;
+  title: string;
+  /**
+   * When enabled, the slug will auto-generate from the title field on save and autosave.
+   */
+  generateSlug?: boolean | null;
+  slug: string;
+  domain: 'cs' | 'ai' | 'graphics' | 'math' | 'physics';
+  seriesType: 'tutorial' | 'collection';
+  status: 'ongoing' | 'completed';
+  description?: string | null;
+  prerequisites?:
+    | {
+        text: string;
+        id?: string | null;
+      }[]
+    | null;
+  coverImage?: (number | null) | Media;
+  /**
+   * 按显示顺序填写章节分组名称，章节中的 sectionGroup 将按此顺序归类展示。
+   */
+  sectionGroups?:
+    | {
+        title: string;
+        id?: string | null;
+      }[]
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lib-entries".
+ */
+export interface LibEntry {
+  id: number;
+  title: string;
+  /**
+   * When enabled, the slug will auto-generate from the title field on save and autosave.
+   */
+  generateSlug?: boolean | null;
+  slug: string;
+  domain: 'cs' | 'ai' | 'graphics' | 'math' | 'physics';
+  entryType: 'tutorial' | 'article';
+  series?: (number | null) | LibSery;
+  /**
+   * 需与所属系列的“目录一级分组”名称保持一致。
+   */
+  sectionGroup?: string | null;
+  /**
+   * 数字越小越靠前，建议按 10, 20, 30 留出插队空间。
+   */
+  chapterOrder?: number | null;
+  /**
+   * 首次发布时自动填充，可手动调整。
+   */
+  publishedAt?: string | null;
+  contentBlocks?:
+    | (
+        | {
+            zh: string;
+            en?: string | null;
+            translatorNote?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'biParagraph';
+          }
+        | {
+            level: 'h2' | 'h3' | 'h4';
+            zh: string;
+            en?: string | null;
+            /**
+             * 用于目录 TOC 与深链跳转，保存时若为空则根据英文/中文标题自动生成。
+             */
+            anchor?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'biHeading';
+          }
+        | {
+            /**
+             * 如 typescript, tsx, python, cpp, glsl, wgsl, rust, bash, json
+             */
+            language: string;
+            filename?: string | null;
+            code: string;
+            caption?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'codeBlock';
+          }
+        | {
+            /**
+             * 无需包裹 $$，直接填写 LaTeX 表达式。
+             */
+            latex: string;
+            caption?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'mathBlock';
+          }
+        | {
+            variant: 'note' | 'warning' | 'translator';
+            zh: string;
+            en?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'callout';
+          }
+        | {
+            image: number | Media;
+            caption?: string | null;
+            alt?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'figureBlock';
+          }
+      )[]
+    | null;
+  sourceMeta?: {
+    originalTitle?: string | null;
+    author?: string | null;
+    publishedDate?: string | null;
+    sourceUrl?: string | null;
+    techVersion?: string | null;
+    license?: string | null;
+  };
+  aiSummary?: {
+    /**
+     * 首次发布且 TL;DR 为空时会自动生成；勾选此项并保存可强制覆盖重生成。
+     */
+    regenerateFlag?: boolean | null;
+    tldr?: string | null;
+    prerequisites?:
+      | {
+          text: string;
+          id?: string | null;
+        }[]
+      | null;
+    keyTakeaways?:
+      | {
+          heading: string;
+          detail: string;
+          id?: string | null;
+        }[]
+      | null;
+  };
+  difficulty?: ('beginner' | 'intermediate' | 'deep') | null;
+  /**
+   * 保存时根据中文字数、代码行数与公式数量自动计算。
+   */
+  readingTime?: number | null;
+  /**
+   * 支持选择文库已有标签，或输入关键词后回车添加新标签。
+   */
+  tags?: string[] | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lib-glossary".
+ */
+export interface LibGlossary {
+  id: number;
+  enTerm: string;
+  domain: 'cs' | 'ai' | 'graphics' | 'math' | 'physics';
+  zhTerm: string;
+  keepOriginal?: boolean | null;
+  shortDefinition?: string | null;
+  /**
+   * 由 AI 自动提取候选术语时自动关联，便于审核核对上下文。
+   */
+  sourceEntry?: (number | null) | LibEntry;
+  termKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "redirects".
  */
 export interface Redirect {
@@ -1144,7 +1337,14 @@ export interface PayloadJob {
     | {
         executedAt: string;
         completedAt: string;
-        taskSlug: 'inline' | 'send-email' | 'translate-moment' | 'backupDatabase' | 'schedulePublish';
+        taskSlug:
+          | 'inline'
+          | 'send-email'
+          | 'translate-moment'
+          | 'import-lib-source'
+          | 'translate-lib-entry'
+          | 'backupDatabase'
+          | 'schedulePublish';
         taskID: string;
         input?:
           | {
@@ -1177,7 +1377,17 @@ export interface PayloadJob {
         id?: string | null;
       }[]
     | null;
-  taskSlug?: ('inline' | 'send-email' | 'translate-moment' | 'backupDatabase' | 'schedulePublish') | null;
+  taskSlug?:
+    | (
+        | 'inline'
+        | 'send-email'
+        | 'translate-moment'
+        | 'import-lib-source'
+        | 'translate-lib-entry'
+        | 'backupDatabase'
+        | 'schedulePublish'
+      )
+    | null;
   queue?: string | null;
   waitUntil?: string | null;
   processing?: boolean | null;
@@ -1239,6 +1449,18 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'users';
         value: number | User;
+      } | null)
+    | ({
+        relationTo: 'lib-series';
+        value: number | LibSery;
+      } | null)
+    | ({
+        relationTo: 'lib-entries';
+        value: number | LibEntry;
+      } | null)
+    | ({
+        relationTo: 'lib-glossary';
+        value: number | LibGlossary;
       } | null)
     | ({
         relationTo: 'redirects';
@@ -1746,6 +1968,159 @@ export interface UsersSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lib-series_select".
+ */
+export interface LibSeriesSelect<T extends boolean = true> {
+  title?: T;
+  generateSlug?: T;
+  slug?: T;
+  domain?: T;
+  seriesType?: T;
+  status?: T;
+  description?: T;
+  prerequisites?:
+    | T
+    | {
+        text?: T;
+        id?: T;
+      };
+  coverImage?: T;
+  sectionGroups?:
+    | T
+    | {
+        title?: T;
+        id?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lib-entries_select".
+ */
+export interface LibEntriesSelect<T extends boolean = true> {
+  title?: T;
+  generateSlug?: T;
+  slug?: T;
+  domain?: T;
+  entryType?: T;
+  series?: T;
+  sectionGroup?: T;
+  chapterOrder?: T;
+  publishedAt?: T;
+  contentBlocks?:
+    | T
+    | {
+        biParagraph?:
+          | T
+          | {
+              zh?: T;
+              en?: T;
+              translatorNote?: T;
+              id?: T;
+              blockName?: T;
+            };
+        biHeading?:
+          | T
+          | {
+              level?: T;
+              zh?: T;
+              en?: T;
+              anchor?: T;
+              id?: T;
+              blockName?: T;
+            };
+        codeBlock?:
+          | T
+          | {
+              language?: T;
+              filename?: T;
+              code?: T;
+              caption?: T;
+              id?: T;
+              blockName?: T;
+            };
+        mathBlock?:
+          | T
+          | {
+              latex?: T;
+              caption?: T;
+              id?: T;
+              blockName?: T;
+            };
+        callout?:
+          | T
+          | {
+              variant?: T;
+              zh?: T;
+              en?: T;
+              id?: T;
+              blockName?: T;
+            };
+        figureBlock?:
+          | T
+          | {
+              image?: T;
+              caption?: T;
+              alt?: T;
+              id?: T;
+              blockName?: T;
+            };
+      };
+  sourceMeta?:
+    | T
+    | {
+        originalTitle?: T;
+        author?: T;
+        publishedDate?: T;
+        sourceUrl?: T;
+        techVersion?: T;
+        license?: T;
+      };
+  aiSummary?:
+    | T
+    | {
+        regenerateFlag?: T;
+        tldr?: T;
+        prerequisites?:
+          | T
+          | {
+              text?: T;
+              id?: T;
+            };
+        keyTakeaways?:
+          | T
+          | {
+              heading?: T;
+              detail?: T;
+              id?: T;
+            };
+      };
+  difficulty?: T;
+  readingTime?: T;
+  tags?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lib-glossary_select".
+ */
+export interface LibGlossarySelect<T extends boolean = true> {
+  enTerm?: T;
+  domain?: T;
+  zhTerm?: T;
+  keepOriginal?: T;
+  shortDefinition?: T;
+  sourceEntry?: T;
+  termKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "redirects_select".
  */
 export interface RedirectsSelect<T extends boolean = true> {
@@ -2195,6 +2570,61 @@ export interface TaskTranslateMoment {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskImport-lib-source".
+ */
+export interface TaskImportLibSource {
+  input: {
+    mode: string;
+    sourceUrl: string;
+    domain: string;
+    entryType: string;
+    seriesId?: number | null;
+    sectionGroup?: string | null;
+    autoTranslate?: boolean | null;
+    maxFiles?: number | null;
+    stripTwoslash?: boolean | null;
+  };
+  output: {
+    createdCount: number;
+    skippedCount: number;
+    queuedTranslations: number;
+    entryIds?:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskTranslate-lib-entry".
+ */
+export interface TaskTranslateLibEntry {
+  input: {
+    entryId: number;
+  };
+  output: {
+    entryId: number;
+    translatedSegments: number;
+    extractedGlossaryCount: number;
+    reviewFixedCount: number;
+    reviewRemainingIssues?:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "TaskBackupDatabase".
  */
 export interface TaskBackupDatabase {
@@ -2217,6 +2647,10 @@ export interface TaskSchedulePublish {
       | ({
           relationTo: 'posts';
           value: number | Post;
+        } | null)
+      | ({
+          relationTo: 'lib-entries';
+          value: number | LibEntry;
         } | null);
     global?: string | null;
     user?: {

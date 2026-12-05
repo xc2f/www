@@ -185,6 +185,8 @@ test('mail plans handle retries, cancellation, rescheduling, duplicates and unce
           taskStatus: {
             'send-email': {},
             'translate-moment': {},
+            'import-lib-source': {},
+            'translate-lib-entry': {},
             backupDatabase: {},
             schedulePublish: {},
             inline: {},
@@ -194,6 +196,8 @@ test('mail plans handle retries, cancellation, rescheduling, duplicates and unce
         tasks: {
           'send-email': unexpectedTask,
           'translate-moment': unexpectedTask,
+          'import-lib-source': unexpectedTask,
+          'translate-lib-entry': unexpectedTask,
           backupDatabase: unexpectedTask,
           schedulePublish: unexpectedTask,
           inline: unexpectedTask,

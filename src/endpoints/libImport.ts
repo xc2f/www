@@ -1,0 +1,155 @@
+import type { Endpoint } from 'payload'
+
+import { isAdminOrEditorUser, type UserWithRoles } from '@/access/roles'
+import { DOMAIN_OPTIONS, type LibDomain } from '@/collections/Lib/constants'
+
+const VALID_DOMAINS = new Set<string>(DOMAIN_OPTIONS.map((d) => d.value))
+
+const requireEditor = (user: unknown) => isAdminOrEditorUser(user as UserWithRoles | null | undefined)
+
+export const libImportEndpoints: Endpoint[] = [
+  {
+    path: '/lib/import',
+    method: 'post',
+    handler: async (req) => {
+      if (!requireEditor(req.user)) {
+        return Response.json({ message: 'Unauthorized' }, { status: 401 })
+      }
+
+      const body = (await req.json?.().catch(() => null)) as {
+        mode?: string
+        sourceUrl?: string
+        domain?: string
+        entryType?: string
+        seriesId?: number | string | null
+        sectionGroup?: string
+        autoTranslate?: boolean
+        maxFiles?: number
+        stripTwoslash?: boolean
+      } | null
+
+      if (!body || typeof body.sourceUrl !== 'string' || !body.sourceUrl.trim()) {
+        return Response.json({ message: '请提供有效的 sourceUrl' }, { status: 400 })
+      }
+
+      const mode = body.mode === 'github' ? 'github' : 'url'
+      const domain = (
+        typeof body.domain === 'string' && VALID_DOMAINS.has(body.domain) ? body.domain : 'cs'
+      ) as LibDomain
+      const entryType = body.entryType === 'tutorial' ? 'tutorial' : 'article'
+      const seriesId =
+        body.seriesId !== undefined && body.seriesId !== null && String(body.seriesId).trim() !== ''
+          ? Number(body.seriesId)
+          : undefined
+      const maxFiles =
+        typeof body.maxFiles === 'number' && Number.isFinite(body.maxFiles)
+          ? Math.max(1, Math.min(50, Math.floor(body.maxFiles)))
+          : 20
+
+      const job = await req.payload.jobs.queue({
+        task: 'import-lib-source',
+        input: {
+          mode,
+          sourceUrl: body.sourceUrl.trim(),
+          domain,
+          entryType,
+          ...(seriesId && Number.isFinite(seriesId) ? { seriesId } : {}),
+          ...(typeof body.sectionGroup === 'string' && body.sectionGroup.trim()
+            ? { sectionGroup: body.sectionGroup.trim() }
+            : {}),
+          autoTranslate: Boolean(body.autoTranslate),
+          maxFiles,
+          stripTwoslash: Boolean(body.stripTwoslash),
+        },
+        req,
+      })
+
+      return Response.json(
+        {
+          jobId: job.id,
+          status: 'queued',
+        },
+        { status: 202 },
+      )
+    },
+  },
+  {
+    path: '/lib/import/jobs',
+    method: 'get',
+    handler: async (req) => {
+      if (!requireEditor(req.user)) {
+        return Response.json({ message: 'Unauthorized' }, { status: 401 })
+      }
+
+      const jobs = await req.payload.find({
+        collection: 'payload-jobs',
+        where: {
+          taskSlug: {
+            in: ['import-lib-source', 'translate-lib-entry'],
+          },
+        },
+        sort: '-createdAt',
+        limit: 25,
+        depth: 0,
+        req,
+      })
+
+      const docs = jobs.docs.map((job) => {
+        const raw = job as unknown as Record<string, unknown>
+        const log = Array.isArray(raw.log) ? (raw.log as Record<string, unknown>[]) : []
+        const lastLog = log[log.length - 1]
+
+        return {
+          id: raw.id,
+          taskSlug: raw.taskSlug,
+          completedAt: raw.completedAt ?? null,
+          processing: Boolean(raw.processing),
+          hasError: Boolean(raw.hasError),
+          totalTried: raw.totalTried ?? 0,
+          input: raw.input ?? null,
+          output: lastLog?.output ?? null,
+          error: lastLog?.error ?? null,
+          createdAt: raw.createdAt,
+          updatedAt: raw.updatedAt,
+        }
+      })
+
+      return Response.json({ docs }, { headers: { 'Cache-Control': 'no-store' } })
+    },
+  },
+  {
+    path: '/lib/import/run',
+    method: 'post',
+    handler: async (req) => {
+      if (!requireEditor(req.user)) {
+        return Response.json({ message: 'Unauthorized' }, { status: 401 })
+      }
+
+      // Pass 1: run queued source import jobs (which may enqueue translate-lib-entry jobs)
+      const importResult = await req.payload.jobs.run({
+        where: {
+          taskSlug: {
+            equals: 'import-lib-source',
+          },
+        },
+        limit: 10,
+      })
+
+      // Pass 2: immediately run queued translation jobs (including ones just enqueued in Pass 1)
+      const translateResult = await req.payload.jobs.run({
+        where: {
+          taskSlug: {
+            equals: 'translate-lib-entry',
+          },
+        },
+        limit: 10,
+      })
+
+      return Response.json({
+        ran: true,
+        importResult,
+        translateResult,
+      })
+    },
+  },
+]

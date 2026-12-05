@@ -18,6 +18,7 @@ import { Notes } from './collections/Notes'
 import { Feeds } from './collections/Feeds'
 import { Mails } from './collections/Mails'
 import { Users } from './collections/Users'
+import { LibEntries, LibGlossary, LibSeries } from './collections/Lib'
 import { Footer } from './Footer/config'
 import { Header } from './Header/config'
 import { plugins } from './plugins'
@@ -27,6 +28,7 @@ import { getServerSideURL } from './utilities/getURL'
 import { sendEmailTask } from './tasks/sendEmail'
 import { translateMomentTask } from './tasks/translateMoment'
 import { backupDatabaseTask } from './tasks/backupDatabase'
+import { importLibSourceTask, translateLibEntryTask } from './tasks/libImport'
 
 import { en } from '@payloadcms/translations/languages/en'
 import { zh } from '@payloadcms/translations/languages/zh'
@@ -73,12 +75,17 @@ export default buildConfig({
   },
   admin: {
     components: {
+      Nav: '@/components/AdminNav',
       beforeLogin: ['@/components/BeforeLogin'],
       beforeDashboard: ['@/components/BeforeDashboard'],
       views: {
         system: {
           Component: './views/System',
           path: '/system',
+        },
+        libImport: {
+          Component: './views/LibImport',
+          path: '/lib-import',
         },
       },
     },
@@ -138,8 +145,22 @@ export default buildConfig({
     // Apply explicit migrations so retired collection tables stay in existing databases.
     push: false,
   }),
-  collections: [Media, Pages, Posts, Categories, Moments, Tags, Notes, Feeds, Mails, Users],
-  cors: [getServerSideURL()].filter(Boolean),
+  collections: [
+    Media,
+    Pages,
+    Posts,
+    Categories,
+    Moments,
+    Tags,
+    Notes,
+    Feeds,
+    Mails,
+    Users,
+    LibSeries,
+    LibEntries,
+    LibGlossary,
+  ],
+  cors: [getServerSideURL(), process.env.LIB_SITE_URL || ''].filter(Boolean),
   globals: [Header, Footer],
   plugins: [
     ...plugins,
@@ -173,6 +194,8 @@ export default buildConfig({
     tasks: [
       sendEmailTask,
       translateMomentTask,
+      importLibSourceTask,
+      translateLibEntryTask,
       {
         slug: 'backupDatabase',
         handler: backupDatabaseTask,

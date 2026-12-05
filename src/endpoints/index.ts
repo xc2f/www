@@ -3,8 +3,10 @@ import type { Endpoint } from 'payload'
 import { backupDatabaseTask } from '../tasks/backupDatabase'
 import { systemAccess } from '../access/system'
 import { evaluateBackupStatus, readBackupStatus } from '../utilities/backupStatus'
+import { libImportEndpoints } from './libImport'
 
 export const endpoints: Endpoint[] = [
+  ...libImportEndpoints,
   {
     path: '/health',
     method: 'get',

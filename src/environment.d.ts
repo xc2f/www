@@ -6,6 +6,13 @@ declare global {
       DATABASE_URL: string
       NEXT_PUBLIC_SERVER_URL: string
       VERCEL_PROJECT_PRODUCTION_URL: string
+      LIB_SITE_URL?: string
+      REVALIDATE_WEBHOOK_URL?: string
+      REVALIDATE_WEBHOOK_SECRET?: string
+      LIB_AI_API_KEY?: string
+      LIB_AI_BASE_URL?: string
+      LIB_AI_MODEL?: string
+      GITHUB_TOKEN?: string
     }
   }
 }
