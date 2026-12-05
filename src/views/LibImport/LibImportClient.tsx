@@ -80,6 +80,7 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
   const [submitting, setSubmitting] = useState(false)
   const [runningQueue, setRunningQueue] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null)
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -203,6 +204,31 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
       setError(err instanceof Error ? err.message : '触发失败')
     } finally {
       setRunningQueue(false)
+    }
+  }
+
+  const retryFailedJob = async (jobId: number | string) => {
+    const key = String(jobId)
+    setRetryingJobId(key)
+    setError('')
+    setMessage('')
+    try {
+      const res = await fetch(`${api}/lib/import/retry`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { jobId?: number; message?: string }
+      if (!res.ok) {
+        throw new Error(data.message ?? `重试失败 (${res.status})`)
+      }
+      setMessage(`已重新入队重试任务 #${data.jobId}，可等待定时执行或点击「立即执行队列任务」。`)
+      await loadJobs()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '重试失败')
+    } finally {
+      setRetryingJobId(null)
     }
   }
 
@@ -474,10 +500,23 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
                         )}
                       </td>
                       <td>
-                        {errorMsg ? (
-                          <Pill pillStyle="error" size="small">
-                            {errorMsg}
-                          </Pill>
+                        {errorMsg || job.hasError ? (
+                          <div className={`${baseClass}__pills`}>
+                            {errorMsg && (
+                              <Pill pillStyle="error" size="small">
+                                {errorMsg}
+                              </Pill>
+                            )}
+                            <Button
+                              buttonStyle="secondary"
+                              disabled={retryingJobId === String(job.id)}
+                              onClick={() => void retryFailedJob(job.id)}
+                              size="small"
+                              type="button"
+                            >
+                              {retryingJobId === String(job.id) ? '重试中…' : '重试'}
+                            </Button>
+                          </div>
                         ) : job.taskSlug === 'import-lib-source' && job.output ? (
                           <div>
                             新建 {String(job.output.createdCount ?? 0)} 篇 · 跳过{' '}

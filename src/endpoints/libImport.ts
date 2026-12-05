@@ -152,4 +152,50 @@ export const libImportEndpoints: Endpoint[] = [
       })
     },
   },
+  {
+    path: '/lib/import/retry',
+    method: 'post',
+    handler: async (req) => {
+      if (!requireEditor(req.user)) {
+        return Response.json({ message: 'Unauthorized' }, { status: 401 })
+      }
+
+      const body = (await req.json?.().catch(() => null)) as { jobId?: number | string } | null
+      if (!body?.jobId) {
+        return Response.json({ message: '请提供有效的 jobId' }, { status: 400 })
+      }
+
+      const original = (await req.payload.findByID({
+        collection: 'payload-jobs',
+        id: body.jobId,
+        depth: 0,
+        req,
+      })) as unknown as {
+        taskSlug?: string
+        input?: Record<string, unknown>
+      } | null
+
+      if (
+        !original ||
+        (original.taskSlug !== 'import-lib-source' && original.taskSlug !== 'translate-lib-entry')
+      ) {
+        return Response.json({ message: '仅支持重试 Lib 导入或翻译任务' }, { status: 400 })
+      }
+
+      const newJob = await req.payload.jobs.queue({
+        task: original.taskSlug as 'import-lib-source' | 'translate-lib-entry',
+        input: (original.input ?? {}) as never,
+        req,
+      })
+
+      return Response.json(
+        {
+          jobId: newJob.id,
+          taskSlug: original.taskSlug,
+          status: 'queued',
+        },
+        { status: 202 },
+      )
+    },
+  },
 ]
