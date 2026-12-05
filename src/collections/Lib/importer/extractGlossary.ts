@@ -1,5 +1,6 @@
 import { getLibAiConfig } from '../utils/aiSummary'
 import type { ContentBlockLike } from '../utils/anchor'
+import { parseLlmJson } from '../utils/parseLlmJson'
 
 export type GlossaryCandidate = {
   enTerm: string
@@ -9,12 +10,6 @@ export type GlossaryCandidate = {
 }
 
 const MAX_EXCERPT_CHARS = 10_000
-
-const stripJsonFence = (value: string): string => {
-  const trimmed = value.trim()
-  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/)
-  return match ? match[1]!.trim() : trimmed
-}
 
 const buildBilingualExcerpt = (title: string, blocks: ContentBlockLike[]): string => {
   const lines: string[] = []
@@ -117,7 +112,7 @@ export const extractGlossaryCandidates = async ({
   const content = body.choices?.[0]?.message?.content
   if (!content) return []
 
-  const parsed = JSON.parse(stripJsonFence(content)) as { terms?: unknown }
+  const parsed = parseLlmJson<{ terms?: unknown }>(content)
   if (!Array.isArray(parsed.terms)) return []
 
   const existingSet = new Set(existingTerms.map((t) => t.trim().toLowerCase()))

@@ -1,6 +1,7 @@
 import { hasCjk } from '../markdownImporter'
 import { getLibAiConfig } from '../utils/aiSummary'
 import type { ContentBlockLike } from '../utils/anchor'
+import { parseLlmJson } from '../utils/parseLlmJson'
 
 export type GlossaryHint = {
   enTerm: string
@@ -9,12 +10,6 @@ export type GlossaryHint = {
 }
 
 const BATCH_SIZE = 20
-
-const stripJsonFence = (value: string): string => {
-  const trimmed = value.trim()
-  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/)
-  return match ? match[1]!.trim() : trimmed
-}
 
 const buildPrompt = (domain: string, glossary: GlossaryHint[]): string => {
   const glossarySection =
@@ -79,7 +74,7 @@ const translateBatch = async (
     throw new Error('Lib translation returned an empty response')
   }
 
-  const parsed = JSON.parse(stripJsonFence(content)) as { texts?: unknown }
+  const parsed = parseLlmJson<{ texts?: unknown }>(content)
   if (
     !Array.isArray(parsed.texts) ||
     parsed.texts.length !== texts.length ||

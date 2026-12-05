@@ -5,6 +5,7 @@ import { markdownToImportBlocks } from '@/collections/Lib/importer/englishBlocks
 import { parseFrontmatter, stripTwoslashDirectives } from '@/collections/Lib/importer/frontmatter'
 import { extractMarkdownFromHtml } from '@/collections/Lib/importer/htmlToMarkdown'
 import { reviewAndRepairLibBlocks, reviewLibBlocks } from '@/collections/Lib/importer/reviewBlocks'
+import { parseLlmJson } from '@/collections/Lib/utils/parseLlmJson'
 import config from '@/payload.config'
 
 let payload: Payload
@@ -174,6 +175,12 @@ See the [\`target\`](/tsconfig#target) option and [anchor](#local).
       variant: 'note',
       zh: expect.stringContaining('[strict](https://www.typescriptlang.org/tsconfig#strict)'),
     })
+  })
+
+  it('recovers from invalid LLM JSON backslash escapes like \\） and \\mathbf', () => {
+    const brokenJson = '{"texts": ["— _别问为什么_\\）的 ECMAScript", "公式 $\\mathbf{v}$\\n换行"]}'
+    const parsed = parseLlmJson<{ texts: string[] }>(brokenJson)
+    expect(parsed.texts).toEqual(['— _别问为什么_\\）的 ECMAScript', '公式 $\\mathbf{v}$\n换行'])
   })
 })
 

@@ -1,4 +1,5 @@
 import type { ContentBlockLike } from './anchor'
+import { parseLlmJson } from './parseLlmJson'
 
 const DEFAULT_AI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
 const DEFAULT_AI_MODEL = 'gemini-2.5-flash'
@@ -8,12 +9,6 @@ export type GeneratedAiSummary = {
   tldr: string
   prerequisites: { text: string }[]
   keyTakeaways: { heading: string; detail: string }[]
-}
-
-const stripJsonFence = (value: string): string => {
-  const trimmed = value.trim()
-  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/)
-  return match ? match[1].trim() : trimmed
 }
 
 export const getLibAiConfig = () => {
@@ -148,11 +143,11 @@ export const generateLibAiSummary = async ({
     throw new Error('Lib AI summary returned an empty response')
   }
 
-  const parsed = JSON.parse(stripJsonFence(content)) as {
+  const parsed = parseLlmJson<{
     tldr?: unknown
     prerequisites?: unknown
     keyTakeaways?: unknown
-  }
+  }>(content)
 
   const tldr = typeof parsed.tldr === 'string' ? parsed.tldr.trim() : ''
   if (!tldr) {

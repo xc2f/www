@@ -1,6 +1,7 @@
 import { hasCjk } from '../markdownImporter'
 import { getLibAiConfig } from '../utils/aiSummary'
 import type { ContentBlockLike } from '../utils/anchor'
+import { parseLlmJson } from '../utils/parseLlmJson'
 import type { GlossaryHint } from './translateBlocks'
 
 export type ReviewIssueCode =
@@ -225,12 +226,6 @@ export const reviewLibBlocks = ({
   return issues
 }
 
-const stripJsonFence = (value: string): string => {
-  const trimmed = value.trim()
-  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/)
-  return match ? match[1]!.trim() : trimmed
-}
-
 const REPAIR_BATCH_SIZE = 15
 
 const ISSUE_PRIORITY: Record<ReviewIssueCode, number> = {
@@ -364,7 +359,7 @@ export const reviewAndRepairLibBlocks = async ({
     const content = body.choices?.[0]?.message?.content
     if (!content) continue
 
-    const parsed = JSON.parse(stripJsonFence(content)) as { repairs?: unknown }
+    const parsed = parseLlmJson<{ repairs?: unknown }>(content)
     if (
       !Array.isArray(parsed.repairs) ||
       parsed.repairs.length !== batch.length ||
