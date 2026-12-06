@@ -2,6 +2,7 @@ import type { CollectionBeforeChangeHook } from 'payload'
 
 import { populateHeadingAnchors, type ContentBlockLike } from '../utils/anchor'
 import { generateLibAiSummary, isLibAiConfigured } from '../utils/aiSummary'
+import { normalizeBlocksEmphasis, normalizeMarkdownEmphasis } from '../utils/normalizeEmphasis'
 import { calculateReadingTime } from '../utils/readingTime'
 
 export const libEntryBeforeChange: CollectionBeforeChangeHook = async ({
@@ -11,13 +12,19 @@ export const libEntryBeforeChange: CollectionBeforeChangeHook = async ({
 }) => {
   if (!data) return data
 
-  // 1. Normalize heading anchors & calculate reading time
+  // 1. Normalize emphasis, heading anchors & calculate reading time
+  if (typeof data.title === 'string') {
+    data.title = normalizeMarkdownEmphasis(data.title)
+  }
+
   const rawBlocks = (data.contentBlocks ?? originalDoc?.contentBlocks) as
     | ContentBlockLike[]
     | undefined
 
   if (Array.isArray(data.contentBlocks)) {
-    data.contentBlocks = populateHeadingAnchors(data.contentBlocks as ContentBlockLike[])
+    data.contentBlocks = populateHeadingAnchors(
+      normalizeBlocksEmphasis(data.contentBlocks as ContentBlockLike[]),
+    )
   }
 
   const effectiveBlocks = (data.contentBlocks ?? rawBlocks) as ContentBlockLike[] | undefined

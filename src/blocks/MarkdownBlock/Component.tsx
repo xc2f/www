@@ -6,6 +6,8 @@ import React, { isValidElement, useId } from 'react'
 import Markdown from 'react-markdown'
 
 // autolink literals, footnotes, strikethrough, tables, tasklists
+import remarkCjkFriendly from 'remark-cjk-friendly'
+import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough'
 import remarkGfm from 'remark-gfm'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { remarkTableRows } from './remarkTableRows'
@@ -65,7 +67,14 @@ export const MarkdownBlock: React.FC<Props> = ({ className, content }) => {
   const { source, enterGaps } = getMarkdownSource(content)
   const markdownElement = (
     <Markdown
-      remarkPlugins={[remarkMath, remarkGfm, [remarkTableRows, enterGaps], remarkLineBreaks]}
+      remarkPlugins={[
+        remarkMath,
+        remarkGfm,
+        remarkCjkFriendly,
+        remarkCjkFriendlyGfmStrikethrough,
+        [remarkTableRows, enterGaps],
+        remarkLineBreaks,
+      ]}
       remarkRehypeOptions={{ clobberPrefix: footnotePrefix }}
       rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownHtmlSchema], rehypeKatex]}
       components={{

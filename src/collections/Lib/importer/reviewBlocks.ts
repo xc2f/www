@@ -1,6 +1,7 @@
 import { hasCjk } from '../markdownImporter'
 import { getLibAiConfig } from '../utils/aiSummary'
 import type { ContentBlockLike } from '../utils/anchor'
+import { normalizeBlocksEmphasis, normalizeMarkdownEmphasis } from '../utils/normalizeEmphasis'
 import { parseLlmJson } from '../utils/parseLlmJson'
 import type { GlossaryHint } from './translateBlocks'
 
@@ -24,9 +25,51 @@ const PURE_CODE_TOKEN_REGEX = /^`[^`]+`$/
 const SCRAPE_NOISE_REGEX =
   /(?:\bEdit this page\b|\/\/\s*@errors:|\/\/\s*---cut---|\bTable of Contents\b)/i
 
-const countUnescapedBackticks = (text: string): number => {
-  const matches = text.match(/`/g)
-  return matches ? matches.length : 0
+/**
+ * Checks whether inline code backtick spans are properly balanced according to
+ * CommonMark rules (supporting multi-backtick delimiters like `` ` ``).
+ */
+export const hasUnbalancedBackticks = (text: string): boolean => {
+  let i = 0
+  while (i < text.length) {
+    if (text[i] === '\\' && i + 1 < text.length && text[i + 1] === '`') {
+      i += 2
+      continue
+    }
+    if (text[i] !== '`') {
+      i += 1
+      continue
+    }
+
+    let openLen = 0
+    while (i + openLen < text.length && text[i + openLen] === '`') {
+      openLen += 1
+    }
+
+    let j = i + openLen
+    let closed = false
+    while (j < text.length) {
+      if (text[j] === '`') {
+        let runLen = 0
+        while (j + runLen < text.length && text[j + runLen] === '`') {
+          runLen += 1
+        }
+        if (runLen === openLen) {
+          i = j + runLen
+          closed = true
+          break
+        }
+        j += runLen
+      } else {
+        j += 1
+      }
+    }
+
+    if (!closed) {
+      return true
+    }
+  }
+  return false
 }
 
 const countInlineMathDollars = (text: string): number => {
@@ -70,10 +113,7 @@ const checkTextPair = ({
   if (!trimmedEn || !trimmedZh) return issues
 
   // 1. Unbalanced backticks or stray leading punctuation before backtick (e.g. `,`tsc`)
-  if (
-    countUnescapedBackticks(trimmedZh) % 2 !== 0 ||
-    /^[,.;:，。；：]\s*`/.test(trimmedZh)
-  ) {
+  if (hasUnbalancedBackticks(trimmedZh) || /^[,.;:，。；：]\s*`/.test(trimmedZh)) {
     issues.push({
       target,
       code: 'UNBALANCED_BACKTICKS',
@@ -260,13 +300,24 @@ export const reviewAndRepairLibBlocks = async ({
   fixedCount: number
   remainingIssues: ReviewIssue[]
 }> => {
-  const initialIssues = reviewLibBlocks({ title, originalTitle, blocks, glossary })
+  const normalizedTitle = normalizeMarkdownEmphasis(title)
+  const normalizedBlocks = normalizeBlocksEmphasis(blocks)
+  const deterministicFixes =
+    (normalizedTitle !== title ? 1 : 0) +
+    normalizedBlocks.reduce((count, block, idx) => (block !== blocks[idx] ? count + 1 : count), 0)
+
+  const initialIssues = reviewLibBlocks({
+    title: normalizedTitle,
+    originalTitle,
+    blocks: normalizedBlocks,
+    glossary,
+  })
   if (initialIssues.length === 0) {
     return {
-      title,
-      blocks,
-      initialIssueCount: 0,
-      fixedCount: 0,
+      title: normalizedTitle,
+      blocks: normalizedBlocks,
+      initialIssueCount: deterministicFixes,
+      fixedCount: deterministicFixes,
       remainingIssues: [],
     }
   }
@@ -274,10 +325,10 @@ export const reviewAndRepairLibBlocks = async ({
   const { apiKey, baseUrl, model } = getLibAiConfig()
   if (!apiKey) {
     return {
-      title,
-      blocks,
-      initialIssueCount: initialIssues.length,
-      fixedCount: 0,
+      title: normalizedTitle,
+      blocks: normalizedBlocks,
+      initialIssueCount: initialIssues.length + deterministicFixes,
+      fixedCount: deterministicFixes,
       remainingIssues: initialIssues,
     }
   }
@@ -313,11 +364,11 @@ export const reviewAndRepairLibBlocks = async ({
 
 要求：
 1. 严格修复指出的格式错误（确保反引号 \`、行内公式 $ 成对，去除多余孤立标点）、漏翻问题（包括单个英文词标题如 "Strictness"、"Downleveling"）或术语不统一问题。
-2. 保持 Markdown 语法与行内代码/公式完整，语言自然准确。
+2. 保持 Markdown 语法与行内代码/公式完整，斜体/加粗统一使用星号 *斜体* / **加粗** 而非下划线，语言自然准确。
 3. 严格返回 JSON 对象：{"repairs": ["修正后的第1条", "修正后的第2条", ...]}，数组长度与顺序必须与输入 items 完全一致。`
 
-  let nextTitle = title
-  const nextBlocks = blocks.map((b) => ({ ...b }))
+  let nextTitle = normalizedTitle
+  const nextBlocks = normalizedBlocks.map((b) => ({ ...b }))
 
   for (let start = 0; start < allRepairItems.length; start += REPAIR_BATCH_SIZE) {
     const batch = allRepairItems.slice(start, start + REPAIR_BATCH_SIZE)
@@ -369,8 +420,9 @@ export const reviewAndRepairLibBlocks = async ({
     }
 
     batch.forEach((item, idx) => {
-      const repaired = (parsed.repairs as string[])[idx]?.trim()
-      if (!repaired) return
+      const rawRepaired = (parsed.repairs as string[])[idx]?.trim()
+      if (!rawRepaired) return
+      const repaired = normalizeMarkdownEmphasis(rawRepaired)
 
       if (item.target === 'title') {
         nextTitle = repaired
@@ -393,8 +445,8 @@ export const reviewAndRepairLibBlocks = async ({
   return {
     title: nextTitle,
     blocks: nextBlocks,
-    initialIssueCount: initialIssues.length,
-    fixedCount: Math.max(0, initialIssues.length - remainingIssues.length),
+    initialIssueCount: initialIssues.length + deterministicFixes,
+    fixedCount: Math.max(0, initialIssues.length - remainingIssues.length) + deterministicFixes,
     remainingIssues,
   }
 }

@@ -49,16 +49,41 @@ export const parseFrontmatter = (
 }
 
 /**
- * Strips TypeScript Twoslash compiler directives (e.g., `// @errors: 2322`, `// ---cut---`)
- * from fenced code blocks when importing docs like TypeScript Handbook.
+ * Strips TypeScript Twoslash compiler directives (e.g. `// @errors: 2322`,
+ * `// ---cut---`, `// ---cut-after---`, `// ---cut-start---`..`// ---cut-end---`,
+ * and `// ^?` quickinfo queries) from fenced code blocks when importing docs
+ * like the TypeScript Handbook.
  */
 export const stripTwoslashDirectives = (code: string): string => {
   const lines = code.replace(/\r\n/g, '\n').split('\n')
-  const cutIndex = lines.findIndex((line) => /^\s*\/\/\s*---cut---\s*$/.test(line))
-  const afterCut = cutIndex >= 0 ? lines.slice(cutIndex + 1) : lines
 
-  return afterCut
-    .filter((line) => !/^\s*\/\/\s*@[a-zA-Z]+(?::|\s|$)/.test(line))
-    .join('\n')
-    .trim()
+  // Drop everything up to and including `// ---cut---` / `// ---cut-before---`
+  const cutIndex = lines.findIndex((line) => /^\s*\/\/\s*---cut(?:-before)?---\s*$/.test(line))
+  let working = cutIndex >= 0 ? lines.slice(cutIndex + 1) : lines
+
+  // Drop `// ---cut-after---` and everything following it
+  const cutAfterIndex = working.findIndex((line) => /^\s*\/\/\s*---cut-after---\s*$/.test(line))
+  if (cutAfterIndex >= 0) {
+    working = working.slice(0, cutAfterIndex)
+  }
+
+  // Drop `// ---cut-start---` ... `// ---cut-end---` hidden ranges, `// @directive`, and `// ^?`
+  const result: string[] = []
+  let inHiddenRange = false
+  for (const line of working) {
+    if (/^\s*\/\/\s*---cut-start---\s*$/.test(line)) {
+      inHiddenRange = true
+      continue
+    }
+    if (/^\s*\/\/\s*---cut-end---\s*$/.test(line)) {
+      inHiddenRange = false
+      continue
+    }
+    if (inHiddenRange) continue
+    if (/^\s*\/\/\s*@[a-zA-Z]+(?::|\s|$)/.test(line)) continue
+    if (/^\s*\/\/\s*\^\?\s*$/.test(line)) continue
+    result.push(line)
+  }
+
+  return result.join('\n').trim()
 }

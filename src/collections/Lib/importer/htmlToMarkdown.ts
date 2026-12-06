@@ -121,6 +121,8 @@ export const extractMarkdownFromHtml = (html: string): ExtractedWebArticle => {
     headingStyle: 'atx',
     codeBlockStyle: 'fenced',
     bulletListMarker: '-',
+    emDelimiter: '*',
+    strongDelimiter: '**',
   })
   turndown.use(tables)
 

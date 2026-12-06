@@ -1,6 +1,7 @@
 import { hasCjk } from '../markdownImporter'
 import { getLibAiConfig } from '../utils/aiSummary'
 import type { ContentBlockLike } from '../utils/anchor'
+import { normalizeMarkdownEmphasis } from '../utils/normalizeEmphasis'
 import { parseLlmJson } from '../utils/parseLlmJson'
 
 export type GlossaryHint = {
@@ -29,7 +30,7 @@ ${glossarySection}
 ## 翻译规则
 1. 忠实原意，行文自然，避免机械直译。
 2. 所有英文标题与段落（包括单个英文词标题如 "Strictness"、"Downleveling"）都必须翻译为简体中文，严禁原样复制英文段落；仅保留反引号包裹的代码标识符（如 \`noImplicitAny\`）或术语表标明保留英文的词不翻。
-3. 完整保留所有 Markdown 语法（加粗、链接、行内代码 \`code\`）和行内 KaTeX 公式 \`$...$\`，不要改动代码标识符与公式内容。
+3. 完整保留所有 Markdown 语法（加粗、斜体、链接、行内代码 \`code\`）和行内 KaTeX 公式 \`$...$\`，不要改动代码标识符与公式内容。斜体与加粗必须统一使用星号 \`*斜体*\`、\`**加粗**\`，不要使用下划线 \`_斜体_\` 或 \`__加粗__\`（中文无空格时下划线强调无法被 Markdown 渲染）。
 4. 不要合并、拆分、重排或遗漏数组元素。
 5. 仅返回合法 JSON 对象：{"texts": ["译文1", "译文2", ...]}，且数组长度必须与输入完全一致。`
 }
@@ -145,8 +146,9 @@ export const translateLibBlocks = async ({
   const nextBlocks = blocks.map((b) => ({ ...b }))
 
   slots.forEach((slot, idx) => {
-    const translated = translatedValues[idx]
-    if (!translated) return
+    const rawTranslated = translatedValues[idx]
+    if (!rawTranslated) return
+    const translated = normalizeMarkdownEmphasis(rawTranslated)
 
     if (slot.kind === 'title') {
       nextTitle = translated

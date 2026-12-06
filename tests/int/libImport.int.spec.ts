@@ -4,7 +4,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { markdownToImportBlocks } from '@/collections/Lib/importer/englishBlocks'
 import { parseFrontmatter, stripTwoslashDirectives } from '@/collections/Lib/importer/frontmatter'
 import { extractMarkdownFromHtml } from '@/collections/Lib/importer/htmlToMarkdown'
-import { reviewAndRepairLibBlocks, reviewLibBlocks } from '@/collections/Lib/importer/reviewBlocks'
+import {
+  hasUnbalancedBackticks,
+  reviewAndRepairLibBlocks,
+  reviewLibBlocks,
+} from '@/collections/Lib/importer/reviewBlocks'
+import { normalizeMarkdownEmphasis } from '@/collections/Lib/utils/normalizeEmphasis'
 import { parseLlmJson } from '@/collections/Lib/utils/parseLlmJson'
 import config from '@/payload.config'
 
@@ -61,8 +66,15 @@ Hello world.`
 const hidden = true
 // ---cut---
 // @noErrors
-const msg: string = "hello"`
-    expect(stripTwoslashDirectives(code)).toBe('const msg: string = "hello"')
+const msg: string = "hello"
+//    ^?
+// ---cut-start---
+const internalHelper = 1
+// ---cut-end---
+console.log(msg)
+// ---cut-after---
+const trailingHidden = 2`
+    expect(stripTwoslashDirectives(code)).toBe('const msg: string = "hello"\nconsole.log(msg)')
   })
 
   it('detects unbalanced backticks, untranslated headings, broken math, and glossary mismatches, then repairs them', async () => {
@@ -181,6 +193,53 @@ See the [\`target\`](/tsconfig#target) option and [anchor](#local).
     const brokenJson = '{"texts": ["— _别问为什么_\\）的 ECMAScript", "公式 $\\mathbf{v}$\\n换行"]}'
     const parsed = parseLlmJson<{ texts: string[] }>(brokenJson)
     expect(parsed.texts).toEqual(['— _别问为什么_\\）的 ECMAScript', '公式 $\\mathbf{v}$\n换行'])
+  })
+
+  it('normalizes underscore emphasis into asterisk emphasis while preserving code, math, URLs, and identifiers', () => {
+    expect(normalizeMarkdownEmphasis('确实能捕获_大量_合法错误')).toBe('确实能捕获*大量*合法错误')
+    expect(normalizeMarkdownEmphasis(' _还能_从一开始就防止我们犯下这些错误。')).toBe(
+      ' *还能*从一开始就防止我们犯下这些错误。',
+    )
+    expect(normalizeMarkdownEmphasis('类型_检查器_。ES6 等——_不用问为什么_）')).toBe(
+      '类型*检查器*。ES6 等——*不用问为什么*）',
+    )
+    expect(normalizeMarkdownEmphasis('TypeScript_还能_防止并强调__核心__和___关键___概念')).toBe(
+      'TypeScript*还能*防止并强调**核心**和***关键***概念',
+    )
+    expect(normalizeMarkdownEmphasis('catch a _lot_ of type-_checker_ bugs and _type\nannotations_')).toBe(
+      'catch a *lot* of type-*checker* bugs and *type\nannotations*',
+    )
+
+    // Protected spans and ASCII identifiers must remain intact
+    expect(
+      normalizeMarkdownEmphasis(
+        '使用 `node_modules` 和 `foo_bar_baz`，公式 $a_1 + b_2$，链接 [查看 _文档_](https://example.com/my_doc_v2)，裸链接 https://example.com/a_b_c，标识符 foo_bar_baz、_foo_bar_ 和 foo_bar还有_大量_错误，转义 \\_原样\\_。',
+      ),
+    ).toBe(
+      '使用 `node_modules` 和 `foo_bar_baz`，公式 $a_1 + b_2$，链接 [查看 *文档*](https://example.com/my_doc_v2)，裸链接 https://example.com/a_b_c，标识符 foo_bar_baz、_foo_bar_ 和 foo_bar还有*大量*错误，转义 \\_原样\\_。',
+    )
+
+    // HTML extraction emits asterisk emphasis instead of underscores
+    const html = '<article><h1>Test</h1><p>This catches a <em>lot</em> of <strong>real</strong> bugs in the codebase with enough length to be selected as main article content easily and reliably.</p></article>'
+    expect(extractMarkdownFromHtml(html).markdown).toContain('This catches a *lot* of **real** bugs')
+
+    // Markdown import normalizes source underscore emphasis and strips multi-line / inline HTML comments
+    const imported = markdownToImportBlocks(`
+<!--
+  multi-line comment
+-->
+
+TypeScript can _also_ <!-- inline note --> catch a _lot_ of bugs.
+`)
+    expect(imported).toHaveLength(1)
+    expect(imported[0]).toMatchObject({
+      blockType: 'biParagraph',
+      zh: 'TypeScript can *also*  catch a *lot* of bugs.',
+    })
+
+    // CommonMark multi-backtick spans (e.g. `` ` ``) are balanced, while broken `,`tsc` is unbalanced
+    expect(hasUnbalancedBackticks('使用反引号（`` ` `` 字符）的字符串')).toBe(false)
+    expect(hasUnbalancedBackticks('`,`tsc`，即 TypeScript 编译器')).toBe(true)
   })
 })
 

@@ -103,14 +103,18 @@ const tokenizeMarkdown = (markdown: string): RawToken[] => {
     const line = lines[i]!
     const trimmed = line.trim()
 
-    // Skip blank lines, standalone HTML comments (e.g. <!-- prettier-ignore -->), and horizontal dividers
-    if (
-      !trimmed ||
-      /^<!--[\s\S]*?-->$/.test(trimmed) ||
-      /^-{3,}$/.test(trimmed) ||
-      /^\*{3,}$/.test(trimmed)
-    ) {
+    // Skip blank lines and horizontal dividers
+    if (!trimmed || /^-{3,}$/.test(trimmed) || /^\*{3,}$/.test(trimmed)) {
       i += 1
+      continue
+    }
+
+    // Skip single-line or multi-line standalone HTML comments (e.g. <!-- prettier-ignore -->)
+    if (trimmed.startsWith('<!--')) {
+      while (i < lines.length && !lines[i]!.includes('-->')) {
+        i += 1
+      }
+      if (i < lines.length) i += 1
       continue
     }
 
@@ -227,7 +231,11 @@ const tokenizeMarkdown = (markdown: string): RawToken[] => {
       i += 1
     }
 
-    const text = paraLines.join('\n').trim()
+    const text = paraLines
+      .join('\n')
+      // Strip inline HTML comments outside inline code spans
+      .replace(/(`+)[\s\S]*?\1|<!--[\s\S]*?-->/g, (match, codeFence) => (codeFence ? match : ''))
+      .trim()
     if (text) {
       tokens.push({ kind: 'paragraph', text })
     }

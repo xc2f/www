@@ -1,4 +1,5 @@
 import { parseBilingualMarkdown, type ParsedContentBlock } from '../markdownImporter'
+import { normalizeMarkdownEmphasis } from '../utils/normalizeEmphasis'
 import { stripTwoslashDirectives } from './frontmatter'
 
 const KNOWN_REPO_SITE_BASES: { pattern: RegExp; baseUrl: string }[] = [
@@ -73,11 +74,26 @@ export const markdownToImportBlocks = (
       return block
     }
 
-    if (baseUrl && (block.blockType === 'biParagraph' || block.blockType === 'callout')) {
+    if (block.blockType === 'biParagraph' || block.blockType === 'callout') {
+      const zh = baseUrl ? resolveRelativeMarkdownLinks(block.zh, baseUrl) : block.zh
+      const en =
+        block.en !== undefined
+          ? baseUrl
+            ? resolveRelativeMarkdownLinks(block.en, baseUrl)
+            : block.en
+          : undefined
       return {
         ...block,
-        zh: resolveRelativeMarkdownLinks(block.zh, baseUrl),
-        ...(block.en ? { en: resolveRelativeMarkdownLinks(block.en, baseUrl) } : {}),
+        zh: normalizeMarkdownEmphasis(zh),
+        ...(en !== undefined ? { en: normalizeMarkdownEmphasis(en) } : {}),
+      }
+    }
+
+    if (block.blockType === 'biHeading') {
+      return {
+        ...block,
+        zh: normalizeMarkdownEmphasis(block.zh),
+        ...(block.en !== undefined ? { en: normalizeMarkdownEmphasis(block.en) } : {}),
       }
     }
 
