@@ -93,7 +93,7 @@ const LibSectionGroupField: TextFieldClientComponent = ({ field, path }) => {
   if (groupTitles.length > 0) {
     return (
       <SelectInput
-        description={loading ? '正在加载系列分组…' : '从所属系列的目录分组中选择'}
+        description={loading ? '正在加载专题分组…' : '从所属专题的目录分组中选择'}
         isClearable
         label={label}
         name={field.name}
@@ -111,9 +111,9 @@ const LibSectionGroupField: TextFieldClientComponent = ({ field, path }) => {
       description={
         seriesId
           ? loading
-            ? '正在加载系列分组…'
-            : '当前系列尚未配置“目录一级分组”，可直接手动输入。'
-          : '选择所属专题系列后将自动列出可选分组，也可直接输入。'
+            ? '正在加载专题分组…'
+            : '当前专题尚未配置“目录一级分组”，可直接手动输入。'
+          : '选择所属专题后将自动列出可选分组，也可直接输入。'
       }
       label={label}
       onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}

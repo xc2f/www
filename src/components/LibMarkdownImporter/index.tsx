@@ -1,6 +1,6 @@
 'use client'
 
-import { Button, useForm } from '@payloadcms/ui'
+import { Banner, Button, Collapsible, Pill, TextareaInput, useForm } from '@payloadcms/ui'
 import type { FormState, UIFieldClientComponent } from 'payload'
 import { useMemo, useState } from 'react'
 
@@ -11,6 +11,20 @@ import {
 
 const CONTENT_BLOCKS_PATH = 'contentBlocks'
 const CONTENT_BLOCKS_SCHEMA_PATH = 'lib-entries.contentBlocks'
+
+const PLACEHOLDER = `## 线性变换 | Linear Transformations
+
+矩阵本质上描述了空间的线性变换。
+
+A matrix fundamentally describes a linear transformation of space.
+
+译者注：此处默认采用列向量右乘约定。
+
+$$T(\\mathbf{v}) = A\\mathbf{v}$$
+
+\`\`\`ts:src/transform.ts
+export const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * b[i], 0)
+\`\`\``
 
 const toSubFieldState = (block: ParsedContentBlock): FormState => {
   const state: FormState = {}
@@ -45,9 +59,8 @@ const summarizeBlocks = (blocks: ParsedContentBlock[]) => {
 
 const LibMarkdownImporter = () => {
   const { addFieldRow, getDataByPath, removeFieldRow, setModified } = useForm()
-  const [expanded, setExpanded] = useState(false)
   const [markdown, setMarkdown] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   const parsedBlocks = useMemo(() => {
     if (!markdown.trim()) return []
@@ -58,7 +71,7 @@ const LibMarkdownImporter = () => {
 
   const applyBlocks = (mode: 'replace' | 'append') => {
     if (parsedBlocks.length === 0) {
-      setStatus('未解析到有效区块，请先粘贴 Markdown 内容。')
+      setStatus({ type: 'error', text: '未解析到有效区块，请先粘贴 Markdown 内容。' })
       return
     }
 
@@ -90,137 +103,97 @@ const LibMarkdownImporter = () => {
     })
 
     setModified(true)
-    setStatus(
-      mode === 'replace'
-        ? `已替换并填充 ${parsedBlocks.length} 个双语区块，请检查后保存。`
-        : `已追加 ${parsedBlocks.length} 个双语区块到正文末尾，请检查后保存。`,
-    )
+    setStatus({
+      type: 'success',
+      text:
+        mode === 'replace'
+          ? `已替换并填充 ${parsedBlocks.length} 个双语区块，请检查后保存。`
+          : `已追加 ${parsedBlocks.length} 个双语区块到正文末尾，请检查后保存。`,
+    })
     setMarkdown('')
   }
 
   return (
-    <div
-      style={{
-        marginBottom: 'var(--base)',
-        border: '1px solid var(--theme-elevation-200)',
-        borderRadius: 'var(--border-radius-m)',
-        backgroundColor: 'var(--theme-elevation-50)',
-        padding: 'calc(var(--base) * 0.75)',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 'var(--base)',
-        }}
-      >
-        <div>
-          <strong style={{ color: 'var(--theme-text)' }}>Markdown 双语快速导入器</strong>
-          <p
-            style={{
-              margin: '4px 0 0',
-              fontSize: '0.85rem',
-              color: 'var(--theme-elevation-600)',
-            }}
-          >
-            粘贴交替排列的中英文 Markdown（支持 ## 双语标题、```lang:file 代码块、$$ 公式块、&gt;
-            [!NOTE] 提示框与“译者注：”），一键转换为标准 contentBlocks。
-          </p>
-        </div>
-        <Button
-          type="button"
-          size="small"
-          buttonStyle="secondary"
-          onClick={() => setExpanded((prev) => !prev)}
-        >
-          {expanded ? '收起导入器' : '展开导入器'}
-        </Button>
-      </div>
+    <div style={{ marginBottom: 'var(--base)' }}>
+      <Collapsible header="Markdown 双语快速导入器" initCollapsed>
+        <TextareaInput
+          description="粘贴交替排列的中英文 Markdown（支持 ## 双语标题、```lang:file 代码块、$$ 公式块、> [!NOTE] 提示框与“译者注：”），一键转换为标准双语内容区块。"
+          label="双语 Markdown 源码"
+          onChange={(event) => {
+            setMarkdown(event.target.value)
+            if (status) setStatus(null)
+          }}
+          path="markdownImporterInput"
+          placeholder={PLACEHOLDER}
+          rows={12}
+          value={markdown}
+        />
 
-      {expanded && (
-        <div style={{ marginTop: 'calc(var(--base) * 0.75)' }}>
-          <textarea
-            value={markdown}
-            onChange={(event) => {
-              setMarkdown(event.target.value)
-              if (status) setStatus('')
-            }}
-            rows={12}
-            placeholder={`## 线性变换 | Linear Transformations\n\n矩阵本质上描述了空间的线性变换。\n\nA matrix fundamentally describes a linear transformation of space.\n\n译者注：此处默认采用列向量右乘约定。\n\n$$T(\\mathbf{v}) = A\\mathbf{v}$$\n\n\`\`\`ts:src/transform.ts\nexport const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * b[i], 0)\n\`\`\``}
-            style={{
-              width: '100%',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.875rem',
-              lineHeight: 1.5,
-              padding: '0.75rem',
-              borderRadius: 'var(--border-radius-s)',
-              border: '1px solid var(--theme-elevation-250)',
-              backgroundColor: 'var(--theme-input-bg)',
-              color: 'var(--theme-text)',
-              resize: 'vertical',
-            }}
-          />
-
+        {parsedBlocks.length > 0 && (
           <div
             style={{
               display: 'flex',
               flexWrap: 'wrap',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.75rem',
-              marginTop: '0.75rem',
+              gap: '0.4rem',
+              marginTop: 'calc(var(--base) * 0.5)',
             }}
           >
-            <div style={{ fontSize: '0.85rem', color: 'var(--theme-elevation-700)' }}>
-              {parsedBlocks.length > 0 ? (
-                <span>
-                  解析预览：共 <strong>{parsedBlocks.length}</strong> 个区块（
-                  {counts.biHeading} 标题 · {counts.biParagraph} 段落 · {counts.codeBlock} 代码 ·{' '}
-                  {counts.mathBlock} 公式 · {counts.callout} 提示框）
-                </span>
-              ) : (
-                <span>粘贴双语 Markdown 后将实时显示解析统计。</span>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <Button
-                type="button"
-                size="small"
-                buttonStyle="secondary"
-                disabled={parsedBlocks.length === 0}
-                onClick={() => applyBlocks('append')}
-              >
-                追加到正文
-              </Button>
-              <Button
-                type="button"
-                size="small"
-                buttonStyle="primary"
-                disabled={parsedBlocks.length === 0}
-                onClick={() => applyBlocks('replace')}
-              >
-                解析并替换正文
-              </Button>
-            </div>
+            <Pill pillStyle="light" size="small">
+              共 {parsedBlocks.length} 个区块
+            </Pill>
+            {counts.biHeading > 0 && <Pill size="small">{counts.biHeading} 标题</Pill>}
+            {counts.biParagraph > 0 && <Pill size="small">{counts.biParagraph} 段落</Pill>}
+            {counts.codeBlock > 0 && <Pill size="small">{counts.codeBlock} 代码</Pill>}
+            {counts.mathBlock > 0 && <Pill size="small">{counts.mathBlock} 公式</Pill>}
+            {counts.callout > 0 && <Pill size="small">{counts.callout} 提示框</Pill>}
           </div>
+        )}
 
-          {status && (
-            <p
-              role="status"
-              style={{
-                margin: '0.5rem 0 0',
-                fontSize: '0.85rem',
-                color: 'var(--theme-success-500)',
-              }}
-            >
-              {status}
-            </p>
-          )}
+        {parsedBlocks.length >= 150 && (
+          <div style={{ marginTop: 'calc(var(--base) * 0.5)' }}>
+            <Banner type="info">
+              当前区块数较多（{parsedBlocks.length} 个），建议拆分为「专题」下的多个章节条目，以获得更流畅的编辑与阅读体验。
+            </Banner>
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.5rem',
+            marginTop: 'calc(var(--base) * 0.75)',
+          }}
+        >
+          <Button
+            buttonStyle="primary"
+            disabled={parsedBlocks.length === 0}
+            margin={false}
+            onClick={() => applyBlocks('replace')}
+            size="small"
+            type="button"
+          >
+            解析并替换正文
+          </Button>
+          <Button
+            buttonStyle="secondary"
+            disabled={parsedBlocks.length === 0}
+            margin={false}
+            onClick={() => applyBlocks('append')}
+            size="small"
+            type="button"
+          >
+            追加到正文
+          </Button>
         </div>
-      )}
+
+        {status && (
+          <div style={{ marginTop: 'calc(var(--base) * 0.75)' }}>
+            <Banner type={status.type}>{status.text}</Banner>
+          </div>
+        )}
+      </Collapsible>
     </div>
   )
 }

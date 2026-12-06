@@ -1019,6 +1019,22 @@ export interface LibSery {
   prerequisites?:
     | {
         text: string;
+        linkType?: ('none' | 'reference' | 'custom') | null;
+        reference?:
+          | ({
+              relationTo: 'lib-entries';
+              value: number | LibEntry;
+            } | null)
+          | ({
+              relationTo: 'lib-series';
+              value: number | LibSery;
+            } | null)
+          | ({
+              relationTo: 'lib-glossary';
+              value: number | LibGlossary;
+            } | null);
+        url?: string | null;
+        newTab?: boolean | null;
         id?: string | null;
       }[]
     | null;
@@ -1051,17 +1067,29 @@ export interface LibEntry {
   entryType: 'tutorial' | 'article';
   series?: (number | null) | LibSery;
   /**
-   * 需与所属系列的“目录一级分组”名称保持一致。
+   * 需与所属专题的“目录一级分组”名称保持一致。
    */
   sectionGroup?: string | null;
   /**
    * 数字越小越靠前，建议按 10, 20, 30 留出插队空间。
    */
   chapterOrder?: number | null;
+  difficulty?: ('beginner' | 'intermediate' | 'deep') | null;
+  /**
+   * 支持选择已有标签，或输入后回车新增。
+   */
+  tags?: string[] | null;
   /**
    * 首次发布时自动填充，可手动调整。
    */
   publishedAt?: string | null;
+  /**
+   * 保存时根据正文自动计算。
+   */
+  readingTime?: number | null;
+  /**
+   * 默认折叠展示以保持长文编辑流畅。若单篇超过 150 个区块，建议拆分为「专题」下的多个章节条目。
+   */
   contentBlocks?:
     | (
         | {
@@ -1133,14 +1161,27 @@ export interface LibEntry {
     license?: string | null;
   };
   aiSummary?: {
-    /**
-     * 首次发布且 TL;DR 为空时会自动生成；勾选此项并保存可强制覆盖重生成。
-     */
     regenerateFlag?: boolean | null;
     tldr?: string | null;
     prerequisites?:
       | {
           text: string;
+          linkType?: ('none' | 'reference' | 'custom') | null;
+          reference?:
+            | ({
+                relationTo: 'lib-entries';
+                value: number | LibEntry;
+              } | null)
+            | ({
+                relationTo: 'lib-series';
+                value: number | LibSery;
+              } | null)
+            | ({
+                relationTo: 'lib-glossary';
+                value: number | LibGlossary;
+              } | null);
+          url?: string | null;
+          newTab?: boolean | null;
           id?: string | null;
         }[]
       | null;
@@ -1152,15 +1193,6 @@ export interface LibEntry {
         }[]
       | null;
   };
-  difficulty?: ('beginner' | 'intermediate' | 'deep') | null;
-  /**
-   * 保存时根据中文字数、代码行数与公式数量自动计算。
-   */
-  readingTime?: number | null;
-  /**
-   * 支持选择文库已有标签，或输入关键词后回车添加新标签。
-   */
-  tags?: string[] | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -1982,6 +2014,10 @@ export interface LibSeriesSelect<T extends boolean = true> {
     | T
     | {
         text?: T;
+        linkType?: T;
+        reference?: T;
+        url?: T;
+        newTab?: T;
         id?: T;
       };
   coverImage?: T;
@@ -2007,7 +2043,10 @@ export interface LibEntriesSelect<T extends boolean = true> {
   series?: T;
   sectionGroup?: T;
   chapterOrder?: T;
+  difficulty?: T;
+  tags?: T;
   publishedAt?: T;
+  readingTime?: T;
   contentBlocks?:
     | T
     | {
@@ -2086,6 +2125,10 @@ export interface LibEntriesSelect<T extends boolean = true> {
           | T
           | {
               text?: T;
+              linkType?: T;
+              reference?: T;
+              url?: T;
+              newTab?: T;
               id?: T;
             };
         keyTakeaways?:
@@ -2096,9 +2139,6 @@ export interface LibEntriesSelect<T extends boolean = true> {
               id?: T;
             };
       };
-  difficulty?: T;
-  readingTime?: T;
-  tags?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;

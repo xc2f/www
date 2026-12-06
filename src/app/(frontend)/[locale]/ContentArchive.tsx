@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowUpRight, ChevronRight } from 'lucide-react'
 
+import { LocalDate } from '@/components/LocalDate'
 import { Media } from '@/components/Media'
 import { Link } from '@/i18n/navigation'
 import type { Locale } from '@/i18n/types'
@@ -55,7 +56,6 @@ export function ArchiveEntry({
   headingLevel?: 2 | 3
   locale: Locale
 }) {
-  const timestamp = date ? new Date(date) : null
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
   const Arrow = external ? ArrowUpRight : ChevronRight
   const EntryLink = external ? 'a' : Link
@@ -63,13 +63,7 @@ export function ArchiveEntry({
     <>
       <div className="archive-entry-copy">
         <div className="archive-entry-meta">
-          {timestamp && Number.isFinite(timestamp.getTime()) && (
-            <time dateTime={date!}>
-              {new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-                timestamp,
-              )}
-            </time>
-          )}
+          <LocalDate date={date} locale={locale} />
         </div>
         <Heading className="archive-entry-title">{title || href}</Heading>
         {description && <p>{description}</p>}

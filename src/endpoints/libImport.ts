@@ -2,10 +2,21 @@ import type { Endpoint } from 'payload'
 
 import { isAdminOrEditorUser, type UserWithRoles } from '@/access/roles'
 import { DOMAIN_OPTIONS, type LibDomain } from '@/collections/Lib/constants'
+import { generateLibAiSummary, isLibAiConfigured } from '@/collections/Lib/utils/aiSummary'
+import type { ContentBlockLike } from '@/collections/Lib/utils/anchor'
 
 const VALID_DOMAINS = new Set<string>(DOMAIN_OPTIONS.map((d) => d.value))
 
 const requireEditor = (user: unknown) => isAdminOrEditorUser(user as UserWithRoles | null | undefined)
+
+const isGithubSourceUrl = (rawUrl: string): boolean => {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase()
+    return host === 'github.com' || host === 'www.github.com' || host === 'raw.githubusercontent.com'
+  } catch {
+    return false
+  }
+}
 
 export const libImportEndpoints: Endpoint[] = [
   {
@@ -32,7 +43,13 @@ export const libImportEndpoints: Endpoint[] = [
         return Response.json({ message: '请提供有效的 sourceUrl' }, { status: 400 })
       }
 
-      const mode = body.mode === 'github' ? 'github' : 'url'
+      const sourceUrl = body.sourceUrl.trim()
+      const mode =
+        body.mode === 'github' || body.mode === 'url'
+          ? body.mode
+          : isGithubSourceUrl(sourceUrl)
+            ? 'github'
+            : 'url'
       const domain = (
         typeof body.domain === 'string' && VALID_DOMAINS.has(body.domain) ? body.domain : 'cs'
       ) as LibDomain
@@ -50,16 +67,16 @@ export const libImportEndpoints: Endpoint[] = [
         task: 'import-lib-source',
         input: {
           mode,
-          sourceUrl: body.sourceUrl.trim(),
+          sourceUrl,
           domain,
           entryType,
           ...(seriesId && Number.isFinite(seriesId) ? { seriesId } : {}),
-          ...(typeof body.sectionGroup === 'string' && body.sectionGroup.trim()
+          ...(seriesId && typeof body.sectionGroup === 'string' && body.sectionGroup.trim()
             ? { sectionGroup: body.sectionGroup.trim() }
             : {}),
-          autoTranslate: Boolean(body.autoTranslate),
+          autoTranslate: body.autoTranslate !== false,
           maxFiles,
-          stripTwoslash: Boolean(body.stripTwoslash),
+          stripTwoslash: body.stripTwoslash !== false,
         },
         req,
       })
@@ -196,6 +213,63 @@ export const libImportEndpoints: Endpoint[] = [
         },
         { status: 202 },
       )
+    },
+  },
+  {
+    path: '/lib/entries/generate-ai-summary',
+    method: 'post',
+    handler: async (req) => {
+      if (!requireEditor(req.user)) {
+        return Response.json({ message: 'Unauthorized' }, { status: 401 })
+      }
+
+      if (!isLibAiConfigured()) {
+        return Response.json(
+          { message: '未配置 LIB_AI_API_KEY 或 TRANSLATION_API_KEY，无法生成 AI 导读。' },
+          { status: 400 },
+        )
+      }
+
+      const body = (await req.json?.().catch(() => null)) as {
+        title?: string
+        domain?: string | null
+        contentBlocks?: ContentBlockLike[] | null
+      } | null
+
+      const title = typeof body?.title === 'string' ? body.title.trim() : ''
+      const domain = typeof body?.domain === 'string' ? body.domain : null
+      const contentBlocks = Array.isArray(body?.contentBlocks) ? body.contentBlocks : []
+
+      if (contentBlocks.length === 0) {
+        return Response.json(
+          { message: '请先填写正文内容区块，再生成 AI 导读。' },
+          { status: 400 },
+        )
+      }
+
+      try {
+        const generated = await generateLibAiSummary({
+          title,
+          domain,
+          contentBlocks,
+        })
+
+        if (!generated) {
+          return Response.json(
+            { message: '正文内容不足或 AI 未返回有效结果，请稍后重试。' },
+            { status: 422 },
+          )
+        }
+
+        return Response.json(generated)
+      } catch (error) {
+        return Response.json(
+          {
+            message: `生成失败：${error instanceof Error ? error.message : String(error)}`,
+          },
+          { status: 500 },
+        )
+      }
     },
   },
 ]

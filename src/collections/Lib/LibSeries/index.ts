@@ -8,13 +8,14 @@ import {
   SERIES_STATUS_OPTIONS,
   SERIES_TYPE_OPTIONS,
 } from '../constants'
+import { createPrerequisitesField } from '../fields/prerequisites'
 import { revalidateLibSeries, revalidateLibSeriesDelete } from '../hooks/revalidateSeries'
 
 export const LibSeries: CollectionConfig = {
   slug: 'lib-series',
   labels: {
-    singular: '专题系列',
-    plural: '专题系列',
+    singular: '专题',
+    plural: '专题',
   },
   access: {
     create: adminOrEditor,
@@ -40,7 +41,7 @@ export const LibSeries: CollectionConfig = {
     {
       name: 'title',
       type: 'text',
-      label: '系列名称',
+      label: '专题名称',
       required: true,
     },
     slugField(),
@@ -58,7 +59,7 @@ export const LibSeries: CollectionConfig = {
     {
       name: 'seriesType',
       type: 'select',
-      label: '系列形态',
+      label: '专题形态',
       required: true,
       defaultValue: 'tutorial',
       options: [...SERIES_TYPE_OPTIONS],
@@ -85,28 +86,18 @@ export const LibSeries: CollectionConfig = {
         rows: 4,
       },
     },
-    {
-      name: 'prerequisites',
-      type: 'array',
+    createPrerequisitesField({
       label: '前置知识说明 (可选)',
-      labels: {
-        singular: '前置知识',
-        plural: '前置知识',
-      },
-      fields: [
-        {
-          name: 'text',
-          type: 'text',
-          label: '知识点',
-          required: true,
-        },
-      ],
-    },
+      textLabel: '知识点',
+    }),
     {
       name: 'coverImage',
       type: 'upload',
       label: '封面图',
       relationTo: 'media',
+      admin: {
+        position: 'sidebar',
+      },
     },
     {
       name: 'sectionGroups',

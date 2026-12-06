@@ -10,7 +10,105 @@ export type GlossaryHint = {
   keepOriginal?: boolean | null
 }
 
-const BATCH_SIZE = 20
+export const MAX_BATCH_SIZE = 20
+export const MAX_BATCH_CHARS = 5_000
+export const TAIL_ITEM_OVERFLOW_RATIO = 0.15
+export const TAIL_CHAR_OVERFLOW_RATIO = 0.2
+
+export type TranslationBatchProgress = {
+  title: string
+  blocks: ContentBlockLike[]
+  translatedSegments: number
+  batchIndex: number
+  totalBatches: number
+}
+
+/**
+ * Splits translation slots into batches bounded by both item count and total source characters,
+ * ensuring at least one item per batch even when a single paragraph exceeds `maxChars`.
+ *
+ * To avoid tiny trailing batches:
+ * 1. Elastic tail merge: if merging the last batch into the previous batch stays within
+ *    +15% items (e.g. 20 -> 23) and +20% chars (e.g. 5000 -> 6000), merge them into one request.
+ * 2. Tail rebalance: otherwise, shift trailing items from the second-to-last batch to the last
+ *    batch while keeping the last batch within strict limits to balance both batches.
+ */
+export const partitionTranslationSlots = <T extends { source: string }>(
+  slots: T[],
+  maxItems: number = MAX_BATCH_SIZE,
+  maxChars: number = MAX_BATCH_CHARS,
+): T[][] => {
+  const safeMaxItems = Math.max(1, maxItems)
+  const safeMaxChars = Math.max(1, maxChars)
+  const batches: T[][] = []
+  let current: T[] = []
+  let currentChars = 0
+
+  for (const slot of slots) {
+    const len = slot.source.length
+    if (current.length > 0 && (current.length >= safeMaxItems || currentChars + len > safeMaxChars)) {
+      batches.push(current)
+      current = []
+      currentChars = 0
+    }
+    current.push(slot)
+    currentChars += len
+  }
+
+  if (current.length > 0) {
+    batches.push(current)
+  }
+
+  if (batches.length < 2) {
+    return batches
+  }
+
+  const prev = batches[batches.length - 2]!
+  const last = batches[batches.length - 1]!
+  const sumChars = (items: T[]) => items.reduce((acc, item) => acc + item.source.length, 0)
+
+  let prevChars = sumChars(prev)
+  let lastChars = sumChars(last)
+
+  // Strategy 3: elastic tail merge (save an extra LLM round-trip for tiny remainders)
+  const elasticMaxItems = safeMaxItems + Math.floor(safeMaxItems * TAIL_ITEM_OVERFLOW_RATIO)
+  const elasticMaxChars = safeMaxChars + Math.floor(safeMaxChars * TAIL_CHAR_OVERFLOW_RATIO)
+
+  if (prev.length + last.length <= elasticMaxItems && prevChars + lastChars <= elasticMaxChars) {
+    prev.push(...last)
+    batches.pop()
+    return batches
+  }
+
+  // Strategy 1: rebalance trailing two batches while keeping the last batch strictly within limits
+  const batchLoad = (itemCount: number, charCount: number) =>
+    Math.max(itemCount / safeMaxItems, charCount / safeMaxChars)
+
+  while (prev.length > 1) {
+    const candidate = prev[prev.length - 1]!
+    const candidateLen = candidate.source.length
+    if (last.length + 1 > safeMaxItems || lastChars + candidateLen > safeMaxChars) {
+      break
+    }
+
+    const beforeGap = Math.abs(batchLoad(prev.length, prevChars) - batchLoad(last.length, lastChars))
+    const afterGap = Math.abs(
+      batchLoad(prev.length - 1, prevChars - candidateLen) -
+        batchLoad(last.length + 1, lastChars + candidateLen),
+    )
+
+    if (afterGap >= beforeGap) {
+      break
+    }
+
+    prev.pop()
+    last.unshift(candidate)
+    prevChars -= candidateLen
+    lastChars += candidateLen
+  }
+
+  return batches
+}
 
 const buildPrompt = (domain: string, glossary: GlossaryHint[]): string => {
   const glossarySection =
@@ -96,11 +194,17 @@ export const translateLibBlocks = async ({
   domain,
   blocks,
   glossary,
+  maxBatchSize = MAX_BATCH_SIZE,
+  maxBatchChars = MAX_BATCH_CHARS,
+  onBatchComplete,
 }: {
   title: string
   domain: string
   blocks: ContentBlockLike[]
   glossary: GlossaryHint[]
+  maxBatchSize?: number
+  maxBatchChars?: number
+  onBatchComplete?: (progress: TranslationBatchProgress) => Promise<void> | void
 }): Promise<{ title: string; blocks: ContentBlockLike[]; translatedSegments: number }> => {
   type Slot =
     | { kind: 'title'; source: string }
@@ -135,37 +239,52 @@ export const translateLibBlocks = async ({
     return { title, blocks, translatedSegments: 0 }
   }
 
-  const translatedValues: string[] = []
-  for (let start = 0; start < slots.length; start += BATCH_SIZE) {
-    const chunk = slots.slice(start, start + BATCH_SIZE).map((s) => s.source)
-    const translatedChunk = await translateBatch(chunk, domain, glossary)
-    translatedValues.push(...translatedChunk)
-  }
-
+  const batches = partitionTranslationSlots(slots, maxBatchSize, maxBatchChars)
   let nextTitle = title
   const nextBlocks = blocks.map((b) => ({ ...b }))
+  let translatedSegments = 0
 
-  slots.forEach((slot, idx) => {
-    const rawTranslated = translatedValues[idx]
-    if (!rawTranslated) return
-    const translated = normalizeMarkdownEmphasis(rawTranslated)
+  for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
+    const batchSlots = batches[batchIndex]!
+    const translatedChunk = await translateBatch(
+      batchSlots.map((s) => s.source),
+      domain,
+      glossary,
+    )
 
-    if (slot.kind === 'title') {
-      nextTitle = translated
-    } else {
-      const target = nextBlocks[slot.index]
-      if (target) {
-        target.zh = translated
-        if (!target.en) {
-          target.en = slot.source
+    batchSlots.forEach((slot, idx) => {
+      const rawTranslated = translatedChunk[idx]
+      if (!rawTranslated) return
+      const translated = normalizeMarkdownEmphasis(rawTranslated)
+
+      if (slot.kind === 'title') {
+        nextTitle = translated
+      } else {
+        const target = nextBlocks[slot.index]
+        if (target) {
+          target.zh = translated
+          if (!target.en) {
+            target.en = slot.source
+          }
         }
       }
+      translatedSegments += 1
+    })
+
+    if (onBatchComplete) {
+      await onBatchComplete({
+        title: nextTitle,
+        blocks: nextBlocks,
+        translatedSegments,
+        batchIndex,
+        totalBatches: batches.length,
+      })
     }
-  })
+  }
 
   return {
     title: nextTitle,
     blocks: nextBlocks,
-    translatedSegments: slots.length,
+    translatedSegments,
   }
 }

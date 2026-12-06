@@ -86,6 +86,12 @@ export const libEntryBeforeChange: CollectionBeforeChangeHook = async ({
           keyTakeaways: generated.keyTakeaways,
           regenerateFlag: false,
         }
+        if (generated.difficulty) {
+          const effectiveDifficulty = data.difficulty ?? originalDoc?.difficulty
+          if (wantsRegenerate || !effectiveDifficulty || effectiveDifficulty === 'intermediate') {
+            data.difficulty = generated.difficulty
+          }
+        }
       } else if (wantsRegenerate) {
         data.aiSummary = {
           ...previousAiSummary,

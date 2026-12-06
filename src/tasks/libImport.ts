@@ -258,11 +258,34 @@ export const translateLibEntryTask: TaskConfig<'translate-lib-entry'> = {
     }))
 
     const blocks = (doc.contentBlocks ?? []) as ContentBlockLike[]
+    const isDraft = doc._status !== 'published'
     const result = await translateLibBlocks({
       title: doc.title,
       domain: doc.domain,
       blocks,
       glossary: glossaryHints,
+      onBatchComplete: async ({ title: partialTitle, blocks: partialBlocks, batchIndex, totalBatches }) => {
+        // Persist intermediate checkpoints so long articles resume seamlessly if a later batch fails
+        const isLastBatch = batchIndex >= totalBatches - 1
+        if (isLastBatch) return
+        const shouldCheckpoint = totalBatches <= 4 || (batchIndex + 1) % 2 === 0
+        if (!shouldCheckpoint) return
+
+        await req.payload.update({
+          collection: 'lib-entries',
+          id: entryId,
+          draft: isDraft,
+          data: {
+            title: partialTitle,
+            contentBlocks: partialBlocks as never,
+          },
+          context: {
+            skipAiSummary: true,
+            disableRevalidate: true,
+          },
+          req,
+        })
+      },
     })
 
     // Two-layer automated review: deterministic linter + targeted LLM repair (soft-fail)

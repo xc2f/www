@@ -2,6 +2,7 @@ import { getPayload, type Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { markdownToImportBlocks } from '@/collections/Lib/importer/englishBlocks'
+import { buildBilingualExcerpt } from '@/collections/Lib/importer/extractGlossary'
 import { parseFrontmatter, stripTwoslashDirectives } from '@/collections/Lib/importer/frontmatter'
 import { extractMarkdownFromHtml } from '@/collections/Lib/importer/htmlToMarkdown'
 import {
@@ -9,6 +10,12 @@ import {
   reviewAndRepairLibBlocks,
   reviewLibBlocks,
 } from '@/collections/Lib/importer/reviewBlocks'
+import {
+  partitionTranslationSlots,
+  translateLibBlocks,
+} from '@/collections/Lib/importer/translateBlocks'
+import { extractEntryTextForSummary } from '@/collections/Lib/utils/aiSummary'
+import type { ContentBlockLike } from '@/collections/Lib/utils/anchor'
 import { normalizeMarkdownEmphasis } from '@/collections/Lib/utils/normalizeEmphasis'
 import { parseLlmJson } from '@/collections/Lib/utils/parseLlmJson'
 import config from '@/payload.config'
@@ -240,6 +247,140 @@ TypeScript can _also_ <!-- inline note --> catch a _lot_ of bugs.
     // CommonMark multi-backtick spans (e.g. `` ` ``) are balanced, while broken `,`tsc` is unbalanced
     expect(hasUnbalancedBackticks('使用反引号（`` ` `` 字符）的字符串')).toBe(false)
     expect(hasUnbalancedBackticks('`,`tsc`，即 TypeScript 编译器')).toBe(true)
+  })
+
+  it('partitions translation slots by both item count and char budget, and supports checkpoint resumption', async () => {
+    const slots = [
+      { source: 'a'.repeat(40) },
+      { source: 'b'.repeat(40) },
+      { source: 'c'.repeat(40) },
+      { source: 'd'.repeat(120) }, // exceeds maxChars on its own -> isolated single-item batch
+      { source: 'e'.repeat(30) },
+    ]
+    const batches = partitionTranslationSlots(slots, 3, 90)
+    expect(batches.map((b) => b.length)).toEqual([2, 1, 1, 1])
+
+    // Elastic tail merge: 21~23 short items (<= 6000 chars) merge into 1 batch
+    const items21 = Array.from({ length: 21 }, (_, i) => ({ source: `p${i} `.padEnd(100, 'x') }))
+    expect(partitionTranslationSlots(items21).map((b) => b.length)).toEqual([21])
+
+    // Elastic tail merge: 11 * 500 = 5500 chars (<= 6000 chars, <= 23 items) merges into 1 batch
+    const chars5500 = Array.from({ length: 11 }, () => ({ source: 'x'.repeat(500) }))
+    expect(partitionTranslationSlots(chars5500).map((b) => b.length)).toEqual([11])
+
+    // Tail rebalance by item count: 24 short items -> [12, 12] instead of [20, 4]
+    const items24 = Array.from({ length: 24 }, (_, i) => ({ source: `p${i} `.padEnd(100, 'x') }))
+    expect(partitionTranslationSlots(items24).map((b) => b.length)).toEqual([12, 12])
+
+    // Tail rebalance by char budget: 13 * 500 = 6500 chars -> [7, 6] instead of [10, 3]
+    const chars6500 = Array.from({ length: 13 }, () => ({ source: 'x'.repeat(500) }))
+    expect(partitionTranslationSlots(chars6500).map((b) => b.length)).toEqual([7, 6])
+
+    const savedKey = process.env.LIB_AI_API_KEY
+    const savedBase = process.env.LIB_AI_BASE_URL
+    process.env.LIB_AI_API_KEY = 'mock-key'
+    process.env.LIB_AI_BASE_URL = 'https://mock-llm.local/v1'
+
+    let callCount = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      callCount += 1
+      const reqBody = JSON.parse(String(init?.body ?? '{}')) as {
+        messages?: { content?: string }[]
+      }
+      const payloadJson = JSON.parse(reqBody.messages?.[1]?.content ?? '{}') as { texts: string[] }
+      // Fail on the 2nd batch to simulate mid-article timeout
+      if (callCount === 2) {
+        return new Response('timeout', { status: 504 })
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  texts: payloadJson.texts.map((t) => `中文：${t}`),
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    const initialBlocks = [
+      { blockType: 'biParagraph', zh: 'First long paragraph.', en: 'First long paragraph.' },
+      { blockType: 'biParagraph', zh: 'Second long paragraph.', en: 'Second long paragraph.' },
+      { blockType: 'biParagraph', zh: 'Third long paragraph.', en: 'Third long paragraph.' },
+    ]
+
+    let checkpointTitle = 'Long Article'
+    let checkpointBlocks: ContentBlockLike[] = initialBlocks
+
+    await expect(
+      translateLibBlocks({
+        title: checkpointTitle,
+        domain: 'cs',
+        blocks: checkpointBlocks,
+        glossary: [],
+        maxBatchSize: 2,
+        maxBatchChars: 500,
+        onBatchComplete: ({ title, blocks }) => {
+          checkpointTitle = title
+          checkpointBlocks = blocks
+        },
+      }),
+    ).rejects.toThrow('504')
+
+    // Batch 1 (title + block 0) was checkpointed before batch 2 failed
+    expect(checkpointTitle).toBe('中文：Long Article')
+    expect(checkpointBlocks[0]?.zh).toBe('中文：First long paragraph.')
+    expect(checkpointBlocks[1]?.zh).toBe('Second long paragraph.')
+
+    // Resume from checkpoint: only remaining 2 blocks should be sent to LLM
+    const resumed = await translateLibBlocks({
+      title: checkpointTitle,
+      domain: 'cs',
+      blocks: checkpointBlocks,
+      glossary: [],
+      maxBatchSize: 2,
+      maxBatchChars: 500,
+    })
+
+    process.env.LIB_AI_API_KEY = savedKey
+    process.env.LIB_AI_BASE_URL = savedBase
+    vi.restoreAllMocks()
+
+    expect(resumed.translatedSegments).toBe(2)
+    expect(resumed.blocks[1]?.zh).toBe('中文：Second long paragraph.')
+    expect(resumed.blocks[2]?.zh).toBe('中文：Third long paragraph.')
+  })
+
+  it('samples headings and full-article excerpts across head, middle, and tail for long articles', () => {
+    const blocks = [
+      { blockType: 'biHeading', level: 'h2', zh: '第一章：引言', en: 'Intro' },
+      { blockType: 'biParagraph', zh: `开篇核心背景。${'甲'.repeat(400)}`, en: `Opening context. ${'a'.repeat(400)}` },
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        blockType: 'biParagraph',
+        zh: `中间第 ${idx + 1} 段说明。${'乙'.repeat(400)}`,
+        en: `Middle paragraph ${idx + 1}. ${'b'.repeat(400)}`,
+      })),
+      { blockType: 'biHeading', level: 'h2', zh: '最终章：核心结论', en: 'Conclusion' },
+      { blockType: 'biParagraph', zh: '文章最终结论：架构应按章节拆分。', en: 'Final conclusion: split into chapters.' },
+    ]
+
+    const summaryInput = extractEntryTextForSummary('超长技术文章', blocks, 'cs', 2000)
+    expect(summaryInput.length).toBeLessThanOrEqual(2000)
+    expect(summaryInput).toContain('## 第一章：引言 (Intro)')
+    expect(summaryInput).toContain('## 最终章：核心结论 (Conclusion)')
+    expect(summaryInput).toContain('文章最终结论：架构应按章节拆分。')
+    expect(summaryInput).toContain('[...]')
+
+    const glossaryExcerpt = buildBilingualExcerpt('超长技术文章', blocks, 2000)
+    expect(glossaryExcerpt.length).toBeLessThanOrEqual(2000)
+    expect(glossaryExcerpt).toContain('第一章：引言')
+    expect(glossaryExcerpt).toContain('最终章：核心结论')
+    expect(glossaryExcerpt).toContain('Final conclusion: split into chapters.')
   })
 })
 

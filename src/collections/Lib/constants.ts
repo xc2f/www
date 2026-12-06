@@ -1,9 +1,9 @@
 export const LIB_ADMIN_GROUP = 'Lib 文库'
 
 export const DOMAIN_OPTIONS = [
-  { label: '计算机与工程 (CS)', value: 'cs' },
+  { label: '计算机 (CS)', value: 'cs' },
   { label: '人工智能 (AI)', value: 'ai' },
-  { label: '计算机图形学 (Graphics)', value: 'graphics' },
+  { label: '图形学 (Graphics)', value: 'graphics' },
   { label: '数学 (Math)', value: 'math' },
   { label: '物理 (Physics)', value: 'physics' },
 ] as const
@@ -21,14 +21,14 @@ export const SERIES_STATUS_OPTIONS = [
 ] as const
 
 export const ENTRY_TYPE_OPTIONS = [
-  { label: '专题系列', value: 'tutorial' },
-  { label: '深度长文', value: 'article' },
+  { label: '专题', value: 'tutorial' },
+  { label: '文章', value: 'article' },
 ] as const
 
 export const DIFFICULTY_OPTIONS = [
-  { label: '入门 (Beginner)', value: 'beginner' },
-  { label: '进阶 (Intermediate)', value: 'intermediate' },
-  { label: '底层硬核 (Deep)', value: 'deep' },
+  { label: '初阶 (Beginner)', value: 'beginner' },
+  { label: '中阶 (Intermediate)', value: 'intermediate' },
+  { label: '高阶 (Advanced)', value: 'deep' },
 ] as const
 
 export const HEADING_LEVEL_OPTIONS = [

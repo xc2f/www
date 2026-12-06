@@ -9,6 +9,7 @@ import {
   ENTRY_TYPE_OPTIONS,
   LIB_ADMIN_GROUP,
 } from '../constants'
+import { createPrerequisitesField } from '../fields/prerequisites'
 import { libEntryBeforeChange } from '../hooks/entryBeforeChange'
 import { revalidateLibEntry, revalidateLibEntryDelete } from '../hooks/revalidateEntry'
 
@@ -76,7 +77,7 @@ export const LibEntries: CollectionConfig = {
     {
       name: 'series',
       type: 'relationship',
-      label: '所属专题系列',
+      label: '所属专题',
       relationTo: 'lib-series',
       index: true,
       admin: {
@@ -90,11 +91,11 @@ export const LibEntries: CollectionConfig = {
       label: '所属目录分组名',
       admin: {
         position: 'sidebar',
-        condition: (data) => data?.entryType === 'tutorial',
+        condition: (data) => data?.entryType === 'tutorial' && Boolean(data?.series),
         components: {
           Field: '@/components/LibSectionGroupField',
         },
-        description: '需与所属系列的“目录一级分组”名称保持一致。',
+        description: '需与所属专题的“目录一级分组”名称保持一致。',
       },
     },
     {
@@ -104,8 +105,31 @@ export const LibEntries: CollectionConfig = {
       defaultValue: 10,
       admin: {
         position: 'sidebar',
-        condition: (data) => data?.entryType === 'tutorial',
+        condition: (data) => data?.entryType === 'tutorial' && Boolean(data?.series),
         description: '数字越小越靠前，建议按 10, 20, 30 留出插队空间。',
+      },
+    },
+    {
+      name: 'difficulty',
+      type: 'select',
+      label: '阅读难度',
+      defaultValue: 'intermediate',
+      options: [...DIFFICULTY_OPTIONS],
+      admin: {
+        position: 'sidebar',
+      },
+    },
+    {
+      name: 'tags',
+      type: 'text',
+      label: '标签',
+      hasMany: true,
+      admin: {
+        position: 'sidebar',
+        components: {
+          Field: '@/components/LibTagsField',
+        },
+        description: '支持选择已有标签，或输入后回车新增。',
       },
     },
     {
@@ -118,6 +142,17 @@ export const LibEntries: CollectionConfig = {
           pickerAppearance: 'dayAndTime',
         },
         description: '首次发布时自动填充，可手动调整。',
+      },
+    },
+    {
+      name: 'readingTime',
+      type: 'number',
+      label: '预计阅读时长 (分钟)',
+      defaultValue: 0,
+      admin: {
+        position: 'sidebar',
+        readOnly: true,
+        description: '保存时根据正文自动计算。',
       },
     },
     {
@@ -140,6 +175,11 @@ export const LibEntries: CollectionConfig = {
               type: 'blocks',
               label: '双语内容区块',
               blocks: libContentBlocks,
+              admin: {
+                initCollapsed: true,
+                description:
+                  '默认折叠展示以保持长文编辑流畅。若单篇超过 150 个区块，建议拆分为「专题」下的多个章节条目。',
+              },
             },
           ],
         },
@@ -149,7 +189,10 @@ export const LibEntries: CollectionConfig = {
             {
               name: 'sourceMeta',
               type: 'group',
-              label: '原著信息',
+              label: false,
+              admin: {
+                hideGutter: true,
+              },
               fields: [
                 {
                   name: 'originalTitle',
@@ -213,20 +256,32 @@ export const LibEntries: CollectionConfig = {
           ],
         },
         {
-          label: 'AI 核心导读',
+          label: 'AI 导读',
           fields: [
             {
               name: 'aiSummary',
               type: 'group',
-              label: 'AI 导读',
+              label: false,
+              admin: {
+                hideGutter: true,
+              },
               fields: [
+                {
+                  name: 'aiSummaryGenerator',
+                  type: 'ui',
+                  admin: {
+                    components: {
+                      Field: '@/components/LibAiSummaryGenerator',
+                    },
+                  },
+                },
                 {
                   name: 'regenerateFlag',
                   type: 'checkbox',
                   label: '保存时强制重新生成 AI 导读',
                   defaultValue: false,
                   admin: {
-                    description: '首次发布且 TL;DR 为空时会自动生成；勾选此项并保存可强制覆盖重生成。',
+                    hidden: true,
                   },
                 },
                 {
@@ -237,23 +292,10 @@ export const LibEntries: CollectionConfig = {
                     rows: 4,
                   },
                 },
-                {
-                  name: 'prerequisites',
-                  type: 'array',
+                createPrerequisitesField({
                   label: '前置知识 / 适用门槛',
-                  labels: {
-                    singular: '前置知识',
-                    plural: '前置知识',
-                  },
-                  fields: [
-                    {
-                      name: 'text',
-                      type: 'text',
-                      label: '标签',
-                      required: true,
-                    },
-                  ],
-                },
+                  textLabel: '标签',
+                }),
                 {
                   name: 'keyTakeaways',
                   type: 'array',
@@ -284,49 +326,6 @@ export const LibEntries: CollectionConfig = {
             },
           ],
         },
-        {
-          label: '分类与阅读属性',
-          fields: [
-            {
-              type: 'row',
-              fields: [
-                {
-                  name: 'difficulty',
-                  type: 'select',
-                  label: '阅读难度',
-                  defaultValue: 'intermediate',
-                  options: [...DIFFICULTY_OPTIONS],
-                  admin: {
-                    width: '50%',
-                  },
-                },
-                {
-                  name: 'readingTime',
-                  type: 'number',
-                  label: '预计阅读时长 (分钟)',
-                  defaultValue: 0,
-                  admin: {
-                    width: '50%',
-                    readOnly: true,
-                    description: '保存时根据中文字数、代码行数与公式数量自动计算。',
-                  },
-                },
-              ],
-            },
-            {
-              name: 'tags',
-              type: 'text',
-              label: '标签',
-              hasMany: true,
-              admin: {
-                components: {
-                  Field: '@/components/LibTagsField',
-                },
-                description: '支持选择文库已有标签，或输入关键词后回车添加新标签。',
-              },
-            },
-          ],
-        },
       ],
     },
   ],
@@ -340,6 +339,6 @@ export const LibEntries: CollectionConfig = {
       autosave: false,
       schedulePublish: true,
     },
-    maxPerDoc: 50,
+    maxPerDoc: 15,
   },
 }

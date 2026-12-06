@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 
 import { ArrowUpRight } from 'lucide-react'
 
+import { LocalDate } from '@/components/LocalDate'
 import { Media } from '@/components/Media'
 import RichText from '@/components/RichText'
 import { PayloadRedirects } from '@/components/PayloadRedirects'
@@ -48,7 +49,6 @@ export default async function Post({ params: paramsPromise }: Args) {
 
   const summary = post.meta?.description?.trim()
   const cover = typeof post.heroImage === 'object' ? post.heroImage : null
-  const date = post.publishedAt ? new Date(post.publishedAt) : null
   const categories =
     post.categories?.flatMap((category) =>
       typeof category === 'object' && category?.title ? [category.title] : [],
@@ -62,13 +62,7 @@ export default async function Post({ params: paramsPromise }: Args) {
         <>
           {summary && <p className="post-summary">{summary}</p>}
           <div className="archive-entry-meta post-meta">
-            {date && Number.isFinite(date.getTime()) && (
-              <time dateTime={post.publishedAt ?? undefined}>
-                {new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-                  date,
-                )}
-              </time>
-            )}
+            <LocalDate date={post.publishedAt} locale={locale} />
             {categories.map((category, index) => (
               <span key={index}>{category}</span>
             ))}

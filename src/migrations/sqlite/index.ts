@@ -9,6 +9,7 @@ import * as migration_20261125_113425_add_moment_auto_translate from './20261125
 import * as migration_20261125_115600_add_moment_ai_translated from './20261125_115600_add_moment_ai_translated';
 import * as migration_20261205_141117_add_lib_collections from './20261205_141117_add_lib_collections';
 import * as migration_20261205_160000_lib_glossary_drafts from './20261205_160000_lib_glossary_drafts';
+import * as migration_20261206_060953_add_lib_prerequisite_links from './20261206_060953_add_lib_prerequisite_links';
 
 export const migrations = [
   {
@@ -59,11 +60,16 @@ export const migrations = [
   {
     up: migration_20261205_141117_add_lib_collections.up,
     down: migration_20261205_141117_add_lib_collections.down,
-    name: '20261205_141117_add_lib_collections'
+    name: '20261205_141117_add_lib_collections',
   },
   {
     up: migration_20261205_160000_lib_glossary_drafts.up,
     down: migration_20261205_160000_lib_glossary_drafts.down,
-    name: '20261205_160000_lib_glossary_drafts'
+    name: '20261205_160000_lib_glossary_drafts',
+  },
+  {
+    up: migration_20261206_060953_add_lib_prerequisite_links.up,
+    down: migration_20261206_060953_add_lib_prerequisite_links.down,
+    name: '20261206_060953_add_lib_prerequisite_links'
   },
 ];

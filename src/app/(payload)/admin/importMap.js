@@ -23,8 +23,10 @@ import { SubscriptionLink as SubscriptionLink_9299357a3793b08a4bdc2b0eaf5c2f50 }
 import { default as default_7b12fdf6bcfe60cc126dc2cbee538cd0 } from '@/components/Divider/index.tsx'
 import { default as default_a5727cb2d807289fc3f3bb73518bec79 } from '@/components/MailDeliveryResolution'
 import { default as default_2f8a76269c08237115645302bf6bf092 } from '@/components/LibSectionGroupField'
-import { default as default_92929c603163f0055a99122127832ac6 } from '@/components/LibMarkdownImporter'
 import { default as default_54ce33440bf2500572b98027e429f1ac } from '@/components/LibTagsField'
+import { default as default_92929c603163f0055a99122127832ac6 } from '@/components/LibMarkdownImporter'
+import { default as default_bb6e03c8eb4ebbfd9e90186cc314cfa8 } from '@/components/LibBlockRowLabel'
+import { default as default_fcaad0353163c390ed884ea37097b0db } from '@/components/LibAiSummaryGenerator'
 import { LinkToDoc as LinkToDoc_aead06e4cbf6b2620c5c51c9ab283634 } from '@payloadcms/plugin-search/client'
 import { ReindexButton as ReindexButton_aead06e4cbf6b2620c5c51c9ab283634 } from '@payloadcms/plugin-search/client'
 import { default as default_75ca98fe31bbda6860233efcdb66aacf } from '@/components/JobCancelButton'
@@ -66,8 +68,10 @@ export const importMap = {
   "@/components/Divider/index.tsx#default": default_7b12fdf6bcfe60cc126dc2cbee538cd0,
   "@/components/MailDeliveryResolution#default": default_a5727cb2d807289fc3f3bb73518bec79,
   "@/components/LibSectionGroupField#default": default_2f8a76269c08237115645302bf6bf092,
-  "@/components/LibMarkdownImporter#default": default_92929c603163f0055a99122127832ac6,
   "@/components/LibTagsField#default": default_54ce33440bf2500572b98027e429f1ac,
+  "@/components/LibMarkdownImporter#default": default_92929c603163f0055a99122127832ac6,
+  "@/components/LibBlockRowLabel#default": default_bb6e03c8eb4ebbfd9e90186cc314cfa8,
+  "@/components/LibAiSummaryGenerator#default": default_fcaad0353163c390ed884ea37097b0db,
   "@payloadcms/plugin-search/client#LinkToDoc": LinkToDoc_aead06e4cbf6b2620c5c51c9ab283634,
   "@payloadcms/plugin-search/client#ReindexButton": ReindexButton_aead06e4cbf6b2620c5c51c9ab283634,
   "@/components/JobCancelButton#default": default_75ca98fe31bbda6860233efcdb66aacf,

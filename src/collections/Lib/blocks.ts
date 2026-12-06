@@ -2,8 +2,15 @@ import type { Block } from 'payload'
 
 import { CALLOUT_VARIANT_OPTIONS, HEADING_LEVEL_OPTIONS } from './constants'
 
+const blockRowLabelAdmin = {
+  components: {
+    Label: '@/components/LibBlockRowLabel',
+  },
+}
+
 export const BiParagraphBlock: Block = {
   slug: 'biParagraph',
+  admin: blockRowLabelAdmin,
   labels: {
     singular: '双语段落',
     plural: '双语段落',
@@ -39,6 +46,7 @@ export const BiParagraphBlock: Block = {
 
 export const BiHeadingBlock: Block = {
   slug: 'biHeading',
+  admin: blockRowLabelAdmin,
   labels: {
     singular: '双语标题',
     plural: '双语标题',
@@ -96,6 +104,7 @@ export const BiHeadingBlock: Block = {
 
 export const CodeBlock: Block = {
   slug: 'codeBlock',
+  admin: blockRowLabelAdmin,
   labels: {
     singular: '代码块',
     plural: '代码块',
@@ -144,6 +153,7 @@ export const CodeBlock: Block = {
 
 export const MathBlock: Block = {
   slug: 'mathBlock',
+  admin: blockRowLabelAdmin,
   labels: {
     singular: '独立公式块',
     plural: '独立公式块',
@@ -151,11 +161,11 @@ export const MathBlock: Block = {
   fields: [
     {
       name: 'latex',
-      type: 'code',
+      type: 'textarea',
       label: 'LaTeX 公式源码',
       required: true,
       admin: {
-        language: 'plaintext',
+        rows: 3,
         description: '无需包裹 $$，直接填写 LaTeX 表达式。',
       },
     },
@@ -169,6 +179,7 @@ export const MathBlock: Block = {
 
 export const CalloutBlock: Block = {
   slug: 'callout',
+  admin: blockRowLabelAdmin,
   labels: {
     singular: '提示框 / 译者按',
     plural: '提示框 / 译者按',
@@ -204,6 +215,7 @@ export const CalloutBlock: Block = {
 
 export const FigureBlock: Block = {
   slug: 'figureBlock',
+  admin: blockRowLabelAdmin,
   labels: {
     singular: '图表 / 架构图',
     plural: '图表 / 架构图',

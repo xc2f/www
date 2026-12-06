@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 
+import { LocalDate } from '@/components/LocalDate'
 import RichText from '@/components/RichText'
 import ImageGrid from './ImageGrid'
 import Mood from './Mood'
@@ -46,16 +47,11 @@ export default function MomentCard({ moment }: MomentCardProps) {
   )
   const contentLang = showingOriginal ? (locale === 'zh' ? 'en' : 'zh') : undefined
   const hasImages = moment.images.length > 0
-  const date = moment.publishedAt ? new Date(moment.publishedAt) : null
 
   return (
     <article className="archive-moment">
       <div className="archive-moment-meta">
-        {date && Number.isFinite(date.getTime()) && (
-          <time dateTime={moment.publishedAt ?? undefined}>
-            {new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date)}
-          </time>
-        )}
+        <LocalDate date={moment.publishedAt} locale={locale} />
         {moment.mood && <Mood mood={moment.mood} />}
         {moment.aiTranslated && (
           <div className="archive-moment-translation">

@@ -10,10 +10,35 @@ export type GlossaryCandidate = {
 }
 
 const MAX_EXCERPT_CHARS = 10_000
+const MAX_SAMPLED_PAIR_CHARS = 800
 
-const buildBilingualExcerpt = (title: string, blocks: ContentBlockLike[]): string => {
-  const lines: string[] = []
-  if (title) lines.push(`标题：${title}`)
+type GlossarySegment = {
+  isHeading: boolean
+  text: string
+}
+
+const buildSpreadOrder = (indices: number[]): number[] => {
+  if (indices.length <= 2) return indices
+  const ordered: number[] = []
+  const queue: [number, number][] = [[0, indices.length - 1]]
+  while (queue.length > 0) {
+    const [lo, hi] = queue.shift()!
+    if (lo > hi) continue
+    const mid = Math.floor((lo + hi) / 2)
+    ordered.push(indices[mid]!)
+    if (lo <= mid - 1) queue.push([lo, mid - 1])
+    if (mid + 1 <= hi) queue.push([mid + 1, hi])
+  }
+  return ordered
+}
+
+export const buildBilingualExcerpt = (
+  title: string,
+  blocks: ContentBlockLike[],
+  maxChars: number = MAX_EXCERPT_CHARS,
+): string => {
+  const header = title ? `标题：${title}` : ''
+  const segments: GlossarySegment[] = []
 
   for (const block of blocks) {
     if (
@@ -25,15 +50,75 @@ const buildBilingualExcerpt = (title: string, blocks: ContentBlockLike[]): strin
     }
     const zh = typeof block.zh === 'string' ? block.zh.trim() : ''
     const en = typeof block.en === 'string' ? block.en.trim() : ''
+    let text = ''
     if (zh && en && zh !== en) {
-      lines.push(`ZH: ${zh}\nEN: ${en}`)
+      text = `ZH: ${zh}\nEN: ${en}`
     } else if (zh) {
-      lines.push(zh)
+      text = zh
     }
+    if (!text) continue
+    segments.push({ isHeading: block.blockType === 'biHeading', text })
   }
 
-  const joined = lines.join('\n\n')
-  return joined.length > MAX_EXCERPT_CHARS ? joined.slice(0, MAX_EXCERPT_CHARS) : joined
+  const fullParts = header ? [header, ...segments.map((s) => s.text)] : segments.map((s) => s.text)
+  const joined = fullParts.join('\n\n')
+  if (joined.length <= maxChars) return joined
+
+  // Stratified sampling: preserve headings first, then spread body pairs evenly across the full article
+  const selected = new Set<number>()
+  let usedChars = header.length
+
+  const tryAdd = (index: number): boolean => {
+    if (selected.has(index)) return true
+    const seg = segments[index]!
+    const text =
+      !seg.isHeading && seg.text.length > MAX_SAMPLED_PAIR_CHARS
+        ? `${seg.text.slice(0, MAX_SAMPLED_PAIR_CHARS - 1)}…`
+        : seg.text
+    const addition = text.length + 10
+    if (usedChars + addition > maxChars) return false
+    selected.add(index)
+    usedChars += addition
+    return true
+  }
+
+  const headingIndices: number[] = []
+  const bodyIndices: number[] = []
+  segments.forEach((seg, idx) => {
+    if (seg.isHeading) headingIndices.push(idx)
+    else bodyIndices.push(idx)
+  })
+
+  for (const idx of headingIndices) {
+    tryAdd(idx)
+  }
+  if (bodyIndices.length > 0) {
+    tryAdd(bodyIndices[0]!)
+    tryAdd(bodyIndices[bodyIndices.length - 1]!)
+  }
+  for (const idx of buildSpreadOrder(bodyIndices)) {
+    tryAdd(idx)
+  }
+
+  const orderedSelected = Array.from(selected).sort((a, b) => a - b)
+  const out: string[] = header ? [header] : []
+  let prevIdx = -1
+
+  for (const idx of orderedSelected) {
+    if (prevIdx >= 0 && idx > prevIdx + 1) {
+      out.push('[...]')
+    }
+    const seg = segments[idx]!
+    const text =
+      !seg.isHeading && seg.text.length > MAX_SAMPLED_PAIR_CHARS
+        ? `${seg.text.slice(0, MAX_SAMPLED_PAIR_CHARS - 1)}…`
+        : seg.text
+    out.push(text)
+    prevIdx = idx
+  }
+
+  const result = out.join('\n\n').trim()
+  return result.length <= maxChars ? result : result.slice(0, maxChars).trimEnd()
 }
 
 const buildPrompt = (domain: string, existingTerms: string[]): string => {

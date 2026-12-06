@@ -9,8 +9,8 @@ import { revalidateLibGlossary, revalidateLibGlossaryDelete } from '../hooks/rev
 export const LibGlossary: CollectionConfig = {
   slug: 'lib-glossary',
   labels: {
-    singular: '双语术语',
-    plural: '双语术语表',
+    singular: '术语',
+    plural: '术语',
   },
   access: {
     create: adminOrEditor,
@@ -100,7 +100,7 @@ export const LibGlossary: CollectionConfig = {
       name: 'sourceEntry',
       type: 'relationship',
       relationTo: 'lib-entries',
-      label: '提取来源文章 (可选)',
+      label: '来源条目 (可选)',
       admin: {
         position: 'sidebar',
         description: '由 AI 自动提取候选术语时自动关联，便于审核核对上下文。',

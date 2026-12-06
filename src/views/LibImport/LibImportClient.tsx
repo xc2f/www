@@ -44,12 +44,17 @@ type ImportJobItem = {
   createdAt: string
 }
 
-const MODE_OPTIONS: OptionObject[] = [
-  { label: 'GitHub Markdown / 目录批量导入', value: 'github' },
-  { label: '单篇网页 URL 抓取', value: 'url' },
-]
+type DetectedSource =
+  | { kind: 'github-dir'; mode: 'github'; label: string }
+  | { kind: 'github-file'; mode: 'github'; label: string }
+  | { kind: 'webpage'; mode: 'url'; label: string }
+  | { kind: 'empty'; mode: 'url'; label: string }
 
 const baseClass = 'lib-import-view'
+
+const DOMAIN_LABEL_MAP = new Map<string, string>(
+  DOMAIN_OPTIONS.map((opt) => [opt.value, opt.label.replace(/\s*\([^)]*\)$/, '')]),
+)
 
 const extractSelectValue = (selected: unknown): string => {
   if (!selected) return ''
@@ -60,6 +65,30 @@ const extractSelectValue = (selected: unknown): string => {
   return (selected as { value?: string }).value ?? ''
 }
 
+const detectSource = (raw: string): DetectedSource => {
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    return { kind: 'empty', mode: 'url', label: '' }
+  }
+
+  try {
+    const parsed = new URL(trimmed)
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'raw.githubusercontent.com') {
+      return { kind: 'github-file', mode: 'github', label: '自动识别：GitHub 单文件 (raw)' }
+    }
+    if (host === 'github.com' || host === 'www.github.com') {
+      if (/\/blob\//i.test(parsed.pathname)) {
+        return { kind: 'github-file', mode: 'github', label: '自动识别：GitHub 单文件 Markdown' }
+      }
+      return { kind: 'github-dir', mode: 'github', label: '自动识别：GitHub 目录批量导入' }
+    }
+    return { kind: 'webpage', mode: 'url', label: '自动识别：单篇网页抓取' }
+  } catch {
+    return { kind: 'webpage', mode: 'url', label: '请输入完整的 http(s):// 链接' }
+  }
+}
+
 const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) => {
   const {
     config: {
@@ -67,15 +96,13 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
     },
   } = useConfig()
 
-  const [mode, setMode] = useState<'github' | 'url'>('github')
   const [sourceUrl, setSourceUrl] = useState('')
   const [domain, setDomain] = useState<LibDomain>('cs')
-  const [entryType, setEntryType] = useState<'article' | 'tutorial'>('tutorial')
+  const [entryType, setEntryType] = useState<'article' | 'tutorial'>('article')
   const [seriesId, setSeriesId] = useState<string>('')
   const [sectionGroup, setSectionGroup] = useState('')
   const [maxFiles, setMaxFiles] = useState('10')
   const [autoTranslate, setAutoTranslate] = useState(true)
-  const [stripTwoslash, setStripTwoslash] = useState(true)
 
   const [submitting, setSubmitting] = useState(false)
   const [runningQueue, setRunningQueue] = useState(false)
@@ -85,6 +112,8 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [jobs, setJobs] = useState<ImportJobItem[]>([])
+
+  const detectedSource = useMemo(() => detectSource(sourceUrl), [sourceUrl])
 
   const domainSelectOptions = useMemo<OptionObject[]>(
     () => DOMAIN_OPTIONS.map((opt) => ({ label: opt.label, value: opt.value })),
@@ -98,10 +127,13 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
 
   const seriesSelectOptions = useMemo<OptionObject[]>(
     () =>
-      seriesOptions.map((s) => ({
-        label: `${s.title} (${s.domain})`,
-        value: String(s.id),
-      })),
+      seriesOptions.map((s) => {
+        const domainLabel = DOMAIN_LABEL_MAP.get(s.domain) ?? s.domain
+        return {
+          label: `${s.title} · ${domainLabel}`,
+          value: String(s.id),
+        }
+      }),
     [seriesOptions],
   )
 
@@ -110,6 +142,11 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
   const sectionGroupOptions = useMemo<OptionObject[]>(
     () => (selectedSeries?.sectionGroups ?? []).map((g) => ({ label: g, value: g })),
     [selectedSeries],
+  )
+
+  const queuedCount = useMemo(
+    () => jobs.filter((job) => !job.completedAt && !job.processing && !job.hasError).length,
+    [jobs],
   )
 
   const loadJobs = useCallback(async () => {
@@ -123,6 +160,17 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
       // ignore transient poll errors
     }
   }, [api])
+
+  const triggerQueueRunInBackground = useCallback(() => {
+    void fetch(`${api}/lib/import/run`, {
+      method: 'POST',
+      credentials: 'same-origin',
+    })
+      .then(() => loadJobs())
+      .catch(() => {
+        // background trigger failure will still be picked up by cron or manual run
+      })
+  }, [api, loadJobs])
 
   const handleManualRefresh = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.blur()
@@ -146,6 +194,23 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
     return () => window.clearInterval(timer)
   }, [loadJobs])
 
+  const handleSeriesChange = (nextSeriesId: string) => {
+    setSeriesId(nextSeriesId)
+    setSectionGroup('')
+    const matched = seriesOptions.find((s) => String(s.id) === nextSeriesId)
+    if (matched) {
+      setDomain(matched.domain as LibDomain)
+    }
+  }
+
+  const handleEntryTypeChange = (nextType: 'article' | 'tutorial') => {
+    setEntryType(nextType)
+    if (nextType === 'article') {
+      setSeriesId('')
+      setSectionGroup('')
+    }
+  }
+
   const submitImport = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!sourceUrl.trim()) {
@@ -163,15 +228,16 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mode,
+          mode: detectedSource.mode,
           sourceUrl: sourceUrl.trim(),
           domain,
           entryType,
           seriesId: entryType === 'tutorial' && seriesId ? Number(seriesId) : undefined,
-          sectionGroup: entryType === 'tutorial' ? sectionGroup.trim() : undefined,
-          maxFiles: parsedMaxFiles,
+          sectionGroup:
+            entryType === 'tutorial' && seriesId ? sectionGroup.trim() || undefined : undefined,
+          maxFiles: detectedSource.kind === 'github-dir' ? parsedMaxFiles : 1,
           autoTranslate,
-          stripTwoslash,
+          stripTwoslash: true,
         }),
       })
 
@@ -180,8 +246,10 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
         throw new Error(data.message ?? `提交失败 (${res.status})`)
       }
 
-      setMessage(`已入队导入任务 #${data.jobId}，后台将自动抓取并存为草稿。`)
+      setSourceUrl('')
+      setMessage(`已提交导入任务 #${data.jobId} 并触发后台执行，下方将自动刷新进度。`)
       await loadJobs()
+      triggerQueueRunInBackground()
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交失败，请重试。')
     } finally {
@@ -198,7 +266,7 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
         credentials: 'same-origin',
       })
       if (!res.ok) throw new Error(`触发执行失败 (${res.status})`)
-      setMessage('已触发执行当前队列中的导入/翻译任务。')
+      setMessage('已触发执行排队中的导入与翻译任务。')
       await loadJobs()
     } catch (err) {
       setError(err instanceof Error ? err.message : '触发失败')
@@ -223,24 +291,14 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
       if (!res.ok) {
         throw new Error(data.message ?? `重试失败 (${res.status})`)
       }
-      setMessage(`已重新入队重试任务 #${data.jobId}，可等待定时执行或点击「立即执行队列任务」。`)
+      setMessage(`已重新提交重试任务 #${data.jobId} 并触发后台执行。`)
       await loadJobs()
+      triggerQueueRunInBackground()
     } catch (err) {
       setError(err instanceof Error ? err.message : '重试失败')
     } finally {
       setRetryingJobId(null)
     }
-  }
-
-  const fillTsPreset = () => {
-    setMode('github')
-    setSourceUrl(
-      'https://github.com/microsoft/TypeScript-Website/tree/v2/packages/documentation/copy/en/handbook-v2',
-    )
-    setDomain('cs')
-    setEntryType('tutorial')
-    setStripTwoslash(true)
-    setMaxFiles('5')
   }
 
   const renderStatusPill = (job: ImportJobItem) => {
@@ -285,25 +343,38 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
         <div>
           <h1>自动化导入</h1>
           <p className={`${baseClass}__subtitle`}>
-            从 GitHub 开源教程目录或网页 URL 自动提取正文、切分双语区块、按学科术语表调用 AI
-            翻译，并保存为 <code>lib-entries</code> 草稿待审核。
+            粘贴 GitHub 目录/文件或网页链接，自动提取正文、切分双语区块并保存为草稿待审核。
           </p>
         </div>
-        <Button buttonStyle="secondary" onClick={fillTsPreset} size="small" type="button">
-          填入 TS 手册示例
-        </Button>
       </div>
 
       <form className={`${baseClass}__card`} onSubmit={(e) => void submitImport(e)}>
+        <div className={`${baseClass}__field`}>
+          <TextInput
+            description={
+              detectedSource.label ||
+              '支持 GitHub 目录 (tree/)、单文件 (blob/raw) 或任意英文技术网页 URL，系统将自动识别模式。'
+            }
+            label="来源链接"
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSourceUrl(e.target.value)}
+            path="sourceUrl"
+            placeholder="https://github.com/owner/repo/tree/main/docs 或 https://example.com/article"
+            required
+            value={sourceUrl}
+          />
+        </div>
+
         <div className={`${baseClass}__grid`}>
           <SelectInput
             isClearable={false}
-            label="导入模式"
-            name="mode"
-            onChange={(opt) => setMode(extractSelectValue(opt) === 'url' ? 'url' : 'github')}
-            options={MODE_OPTIONS}
-            path="mode"
-            value={mode}
+            label="内容形态"
+            name="entryType"
+            onChange={(opt) =>
+              handleEntryTypeChange(extractSelectValue(opt) === 'tutorial' ? 'tutorial' : 'article')
+            }
+            options={entryTypeSelectOptions}
+            path="entryType"
+            value={entryType}
           />
           <SelectInput
             isClearable={false}
@@ -314,77 +385,10 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
             path="domain"
             value={domain}
           />
-          <SelectInput
-            isClearable={false}
-            label="内容形态"
-            name="entryType"
-            onChange={(opt) =>
-              setEntryType(extractSelectValue(opt) === 'article' ? 'article' : 'tutorial')
-            }
-            options={entryTypeSelectOptions}
-            path="entryType"
-            value={entryType}
-          />
-        </div>
-
-        <div className={`${baseClass}__field`}>
-          <TextInput
-            description={
-              mode === 'github'
-                ? '支持 github.com/<owner>/<repo>/tree/<branch>/<dir>、blob 文件链接或 raw.githubusercontent.com 链接'
-                : '输入英文技术长文或教程网页链接'
-            }
-            label={mode === 'github' ? 'GitHub 目录 / 文件链接' : '英文原文网页 URL'}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSourceUrl(e.target.value)}
-            path="sourceUrl"
-            placeholder={
-              mode === 'github'
-                ? 'https://github.com/microsoft/TypeScript-Website/tree/v2/packages/documentation/copy/en/handbook-v2'
-                : 'https://webgpufundamentals.org/webgpu/lessons/webgpu-fundamentals.html'
-            }
-            required
-            value={sourceUrl}
-          />
-        </div>
-
-        <div className={`${baseClass}__grid`}>
-          {entryType === 'tutorial' && (
-            <SelectInput
-              isClearable
-              label="关联专题系列 (可选)"
-              name="seriesId"
-              onChange={(opt) => setSeriesId(extractSelectValue(opt))}
-              options={seriesSelectOptions}
-              path="seriesId"
-              value={seriesId}
-            />
-          )}
-
-          {entryType === 'tutorial' &&
-            (sectionGroupOptions.length > 0 ? (
-              <SelectInput
-                isClearable
-                label="目录分组名 (可选)"
-                name="sectionGroup"
-                onChange={(opt) => setSectionGroup(extractSelectValue(opt))}
-                options={sectionGroupOptions}
-                path="sectionGroup"
-                value={sectionGroup}
-              />
-            ) : (
-              <TextInput
-                label="目录分组名 (可选)"
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSectionGroup(e.target.value)}
-                path="sectionGroup"
-                placeholder="如：基础篇"
-                value={sectionGroup}
-              />
-            ))}
-
-          {mode === 'github' && (
+          {detectedSource.kind === 'github-dir' && (
             <TextInput
               description="范围 1–50，按文件名自然排序截取"
-              label="单次最多导入文件数"
+              label="最多导入文件数"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMaxFiles(e.target.value)}
               path="maxFiles"
               value={maxFiles}
@@ -392,34 +396,57 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
           )}
         </div>
 
+        {entryType === 'tutorial' && (
+          <div className={`${baseClass}__grid`}>
+            <SelectInput
+              description="选择专题后将自动同步其所属学科"
+              isClearable
+              label="关联专题"
+              name="seriesId"
+              onChange={(opt) => handleSeriesChange(extractSelectValue(opt))}
+              options={seriesSelectOptions}
+              path="seriesId"
+              value={seriesId}
+            />
+
+            {seriesId &&
+              (sectionGroupOptions.length > 0 ? (
+                <SelectInput
+                  isClearable
+                  label="目录分组名 (可选)"
+                  name="sectionGroup"
+                  onChange={(opt) => setSectionGroup(extractSelectValue(opt))}
+                  options={sectionGroupOptions}
+                  path="sectionGroup"
+                  value={sectionGroup}
+                />
+              ) : (
+                <TextInput
+                  label="目录分组名 (可选)"
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    setSectionGroup(e.target.value)
+                  }
+                  path="sectionGroup"
+                  placeholder="如：基础篇"
+                  value={sectionGroup}
+                />
+              ))}
+          </div>
+        )}
+
         <div className={`${baseClass}__checkboxes`}>
           <CheckboxInput
             checked={autoTranslate}
             id="lib-import-auto-translate"
-            label="抓取后自动排队 AI 翻译（结合同域术语表，跳过代码块与公式）"
+            label="抓取后自动 AI 翻译（结合同域术语，跳过代码块与公式）"
             name="autoTranslate"
             onToggle={() => setAutoTranslate((prev) => !prev)}
-          />
-          <CheckboxInput
-            checked={stripTwoslash}
-            id="lib-import-strip-twoslash"
-            label="清理 TS 文档中的 Twoslash 指令注释（// @errors:、// ---cut---）"
-            name="stripTwoslash"
-            onToggle={() => setStripTwoslash((prev) => !prev)}
           />
         </div>
 
         <div className={`${baseClass}__actions`}>
-          <Button disabled={submitting} type="submit">
-            {submitting ? '正在提交…' : '加入后台导入队列'}
-          </Button>
-          <Button
-            buttonStyle="secondary"
-            disabled={runningQueue}
-            onClick={() => void runQueuedNow()}
-            type="button"
-          >
-            {runningQueue ? '执行中…' : '立即执行队列任务'}
+          <Button disabled={submitting} margin={false} type="submit">
+            {submitting ? '正在提交…' : '开始导入'}
           </Button>
         </div>
 
@@ -444,9 +471,22 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
                 上次刷新：{lastRefreshedAt}
               </span>
             )}
+            {queuedCount > 0 && (
+              <Button
+                buttonStyle="secondary"
+                disabled={runningQueue}
+                margin={false}
+                onClick={() => void runQueuedNow()}
+                size="small"
+                type="button"
+              >
+                {runningQueue ? '执行中…' : `立即执行排队任务 (${queuedCount})`}
+              </Button>
+            )}
             <Button
               buttonStyle="secondary"
               disabled={refreshing}
+              margin={false}
               onClick={(e) => void handleManualRefresh(e as React.MouseEvent<HTMLButtonElement>)}
               size="small"
               type="button"
@@ -495,7 +535,7 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
                           <span>{String(job.input?.sourceUrl ?? '')}</span>
                         ) : (
                           <Link href={`${admin}/collections/lib-entries/${job.input?.entryId}`}>
-                            lib-entries #{String(job.input?.entryId ?? '')}
+                            条目 #{String(job.input?.entryId ?? '')}
                           </Link>
                         )}
                       </td>
@@ -510,6 +550,7 @@ const LibImportClient = ({ seriesOptions }: { seriesOptions: SeriesOption[] }) =
                             <Button
                               buttonStyle="secondary"
                               disabled={retryingJobId === String(job.id)}
+                              margin={false}
                               onClick={() => void retryFailedJob(job.id)}
                               size="small"
                               type="button"

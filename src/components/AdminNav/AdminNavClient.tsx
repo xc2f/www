@@ -45,6 +45,20 @@ export const AdminNavClient: React.FC<{ groups: NavGroupType[] }> = ({ groups })
         <nav className={`${baseClass}__wrap`}>
           {groups.map(({ entities, label }, key) => (
             <NavGroup key={key} label={label}>
+              {label === LIB_ADMIN_GROUP && (
+                <Link
+                  className={[`${baseClass}__link`, isLibImportActive && 'active']
+                    .filter(Boolean)
+                    .join(' ')}
+                  href={libImportHref}
+                  id="nav-lib-import"
+                  prefetch={false}
+                >
+                  {isLibImportActive && <div className={`${baseClass}__link-indicator`} />}
+                  <span className={`${baseClass}__link-label`}>自动化导入</span>
+                </Link>
+              )}
+
               {entities.map(({ label: entityLabel, slug, type }, i) => {
                 const href =
                   type === EntityType.collection
@@ -68,20 +82,6 @@ export const AdminNavClient: React.FC<{ groups: NavGroupType[] }> = ({ groups })
                   </Link>
                 )
               })}
-
-              {label === LIB_ADMIN_GROUP && (
-                <Link
-                  className={[`${baseClass}__link`, isLibImportActive && 'active']
-                    .filter(Boolean)
-                    .join(' ')}
-                  href={libImportHref}
-                  id="nav-lib-import"
-                  prefetch={false}
-                >
-                  {isLibImportActive && <div className={`${baseClass}__link-indicator`} />}
-                  <span className={`${baseClass}__link-label`}>自动化导入</span>
-                </Link>
-              )}
             </NavGroup>
           ))}
 
